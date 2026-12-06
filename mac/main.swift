@@ -422,7 +422,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let troubleItem = NSMenuItem(title: "疑難排解", action: nil, keyEquivalent: "")
         let trouble = NSMenu(title: "疑難排解")
         trouble.addItem(NSMenuItem(title: "檢查辨識引擎", action: #selector(testTranscription), keyEquivalent: ""))
-        trouble.addItem(NSMenuItem(title: "重新啟動辨識引擎", action: #selector(restartServer), keyEquivalent: ""))
         trouble.addItem(NSMenuItem.separator())
         trouble.addItem(NSMenuItem(title: "清除最近結果與暫存錄音", action: #selector(clearRecentData), keyEquivalent: ""))
         trouble.addItem(NSMenuItem(title: "開啟「輔助使用」設定…", action: #selector(openAccessibilitySettings), keyEquivalent: ""))
@@ -447,7 +446,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             return FileManager.default.fileExists(atPath: url.path)
         case #selector(showLatestResult):
             return !latestText.isEmpty
-        case #selector(showHotkeySettings), #selector(clearRecentData), #selector(restartServer):
+        case #selector(showHotkeySettings), #selector(clearRecentData), #selector(reloadApp):
             return !busy
         default:
             return true
@@ -658,20 +657,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         } catch {
             print("Failed to launch server: \(error)")
             updateStatus(icon: "⚠️", text: "無法啟動後台服務")
-        }
-    }
-    
-    @objc func restartServer() {
-        guard !isRecording && !isTranscribing else { return }
-        backendReady = false
-        if let proc = serverProcess, proc.isRunning {
-            proc.terminationHandler = { [weak self] _ in
-                DispatchQueue.main.async { self?.serverProcess = nil; self?.ensureServerRunning() }
-            }
-            proc.terminate()
-        } else {
-            updateStatus(icon: "⏳", text: "正在檢查既有引擎")
-            ensureServerRunning()
         }
     }
     
