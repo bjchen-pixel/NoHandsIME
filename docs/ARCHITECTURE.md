@@ -39,6 +39,7 @@
 | `tools/` | 開發用 | `compare_asr_models.py`：辨識模型對照研究工具（S1），不進正式流程 |
 | `cloud_asr.py` | 共用（Linux、Mac） | Groq 語音辨識：讀金鑰、組詞彙提示、送出、丟掉「把提示念出來」的結果 |
 | `cloud_polish.py` | 共用（Linux、Mac） | Groq Qwen 潤飾，含不回答問題的安全檢查 |
+| `pipeline.py` | 共用（Linux、Mac、Windows 都已接；Windows 以 `importlib` 依路徑載入，避開同名模組） | 文字段主流程：raw／clean／ai 三種模式、潤飾服務依序退路（`GroqPolisher`、`DeepSeekPolisher`，介面是 `name`＋`polish(text, vocab)`，失敗回 None 並設 `warning`）、每個潤飾結果都過安全檢查、全失敗退規則整理。測試 `tests/test_pipeline.py` |
 | `vocabulary.py` | 共用（Linux、Mac） | 詞彙檔解析：常用詞、易混淆詞組、固定改正；算辨識提示 |
 | `text_processing.py` | 共用（三平台） | 去贅詞、簡轉繁、標點、DeepSeek 潤飾、Mac 的設定與金鑰讀取 |
 | `delivery_policy.py` | 共用（Linux、Windows） | 「只有確認可編輯才自動貼上」的判斷（舊送字路線） |
@@ -91,7 +92,7 @@
 
 | 項目 | 位置 |
 |---|---|
-| 程式 | `windows/whispertyper_win/`：`app.py`（主流程）、`winio.py`（熱鍵 hook、剪貼簿、SendInput、UI Automation）、`pipeline.py`（整理）、`ui.py`（系統匣）、各 `*_policy.py`（可測試的判斷） |
+| 程式 | `windows/whispertyper_win/`：`app.py`（主流程）、`winio.py`（熱鍵 hook、剪貼簿、SendInput、UI Automation）、`pipeline.py`（薄轉接：簡轉繁一次後交給根目錄共用 `pipeline.process`）、`ui.py`（系統匣）、各 `*_policy.py`（可測試的判斷） |
 | 安裝／啟動 | `windows/setup.bat`、`windows/start.bat`（細節見 [windows/README.md](../windows/README.md)）。改完程式後可點系統匣選單「重啟並載入程式」（以 `DETACHED_PROCESS \| CREATE_NEW_PROCESS_GROUP` 啟動 `pythonw.exe WhisperTyper.pyw --wait-pid <舊PID>`，新程序先以 `WaitForSingleObject` 等舊程序結束釋放 `Local\WhisperTyper.SingleInstance` mutex 後接手；紀錄同樣寫入 `%APPDATA%\WhisperTyper\whispertyper.log`） |
 | 登入自動啟動 | 系統匣選單寫入 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` |
 | 設定、金鑰、紀錄 | `%APPDATA%\WhisperTyper\`（`whispertyper.log`）；金鑰也可放 Windows 認證管理員 |
@@ -103,7 +104,7 @@
 | Linux | `~/.local/share/voicetyper/venv/bin/python -m unittest discover -s linux/tests` | Linux |
 | 共用模組 | `~/.local/share/voicetyper/venv/bin/python -m unittest tests/test_*.py`（`test_server.py` 在 Linux 缺 scipy 會失敗，那是 Mac 後端，不算退步） | Linux 或 Mac |
 | Windows 判斷邏輯 | `python -m unittest discover -s windows/tests -t windows` | 任何平台（不碰 Windows API）；`windows/run_tests.bat` |
-| Mac 全部 | `tests/run_all.sh`（Python 測試＋Swift 測試＋腳本語法檢查） | Mac |
+| Mac 全部 | `zsh tests/run_all.sh`（Python 測試＋Swift 測試＋腳本語法檢查） | Mac |
 | 實機桌面 | `linux/tests/focus_live.py`（會開測試視窗）、`tests/real_model_smoke.py`（真模型） | 手動 |
 
 2026-12-05 基準：Linux 111、共用 142、Windows 97，全部通過（`test_server.py` 除外）。
@@ -113,6 +114,7 @@
 | 想改 | 檔案 |
 |---|---|
 | 辨識服務、提示詞長度 | `cloud_asr.py`、`vocabulary.py`（`asr_prompt_terms`） |
+| 潤飾的退路順序、安全檢查、加新的潤飾服務 | `pipeline.py` |
 | 潤飾的指示、模型 | `cloud_polish.py` |
 | 詞彙檔格式 | `vocabulary.py`＋PLAN 附錄 B |
 | 簡繁、標點、去贅詞 | `text_processing.py`（Linux 另有自己的 `s2tw` 轉換在 `voicetyper.py`） |

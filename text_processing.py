@@ -74,8 +74,12 @@ _FULL = {",": "，", ".": "。", "?": "？", "!": "！", ";": "；", ":": "："}
 _converter = None
 
 
+# s2twp 換詞過頭、換錯意思的詞，轉完後改回
+S2TWP_FIXES = {"許可權": "權限", "全域性": "全局"}
+
+
 def to_traditional(text):
-    """OpenCC s2twp（台灣繁體＋慣用詞）。未安裝 opencc 時原樣回傳。"""
+    """OpenCC s2twp（台灣繁體＋慣用詞），再套 S2TWP_FIXES 例外表。未安裝 opencc 時原樣回傳。"""
     global _converter
     if _converter is None:
         try:
@@ -83,16 +87,26 @@ def to_traditional(text):
             _converter = OpenCC("s2twp")
         except Exception:
             _converter = False
+    if not _converter:
+        return text
+    text = _converter.convert(text)
+    for wrong, right in S2TWP_FIXES.items():
+        text = text.replace(wrong, right)
     # s2twp 會把「台」轉成「臺」；日常輸入習慣用「台」（台北、台灣），轉回來。
-    return _converter.convert(text).replace("臺", "台") if _converter else text
+    return text.replace("臺", "台")
 
 
 def fix_punctuation(text):
     for old, new in _PUNCT.items():
         text = text.replace(old, new)
     # 中文字旁邊的半形標點改全形；小數點、網址、英文句子不動
-    text = re.sub("(?<=[%s])([,.?!;:])" % _CJK, lambda m: _FULL[m.group(1)], text)
-    text = re.sub("([,.?!;:])(?=[%s])" % _CJK, lambda m: _FULL[m.group(1)], text)
+    # 連續標點（...、,,、!?）一輪只轉頭尾，重套到不再變化才會冪等
+    for _ in range(len(text) + 1):  # bounded: each round converts at least one character
+        before = text
+        text = re.sub("(?<=[%s])([,.?!;:])" % _CJK, lambda m: _FULL[m.group(1)], text)
+        text = re.sub("([,.?!;:])(?=[%s])" % _CJK, lambda m: _FULL[m.group(1)], text)
+        if text == before:
+            break
     return text.strip()
 
 

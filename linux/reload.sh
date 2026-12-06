@@ -42,7 +42,8 @@ if ! "$python_bin" -m py_compile \
     "$repo_dir/recording_archive.py" \
     "$repo_dir/cloud_asr.py" \
     "$repo_dir/vocabulary.py" \
-    "$repo_dir/cloud_polish.py"; then
+    "$repo_dir/cloud_polish.py" \
+    "$repo_dir/pipeline.py"; then
   echo "reload FAILED: Python syntax check failed; keeping existing installation running"
   notify_fail "新程式碼語法檢查失敗，已維持舊版繼續運作。詳見 ~/.local/share/voicetyper/reload.log"
   exit 1

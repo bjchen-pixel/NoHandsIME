@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""voicetyper daemon: 変換鍵切換錄音 -> faster-whisper -> OpenCC s2tw -> 貼上。
+"""voicetyper daemon: 変換鍵切換錄音 -> faster-whisper -> OpenCC s2twp（text_processing，含例外表）-> 貼上。
 
 行為對齊 Mac：
 - DeepSeek deepseek-chat 整理（同一套 system prompt、6 秒逾時、異常結果退回）
-- OpenCC s2tw（只轉字、不換詞；臺→台）+ 全形標點
+- OpenCC s2twp＋例外表（text_processing.to_traditional；臺→台）+ 全形標點
 - 已確認可編輯的文字游標：貼上，不跳窗；貼上後文字留在剪貼簿（不還原）
 - 無法確認可編輯游標、唯讀、密碼框或非輸入欄位：顯示結果視窗，不送貼上按鍵
 熱鍵維持「変換」，不改。
@@ -24,8 +24,9 @@ import urllib.request
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import cloud_asr
 import cloud_polish
+import pipeline
 import vocabulary
-from text_processing import filter_asr_result
+from text_processing import filter_asr_result, to_traditional
 from delivery_policy import can_auto_paste
 from recording_archive import RecordingArchive, archive_settings
 
@@ -185,8 +186,13 @@ FULL = {",": "，", ".": "。", "?": "？", "!": "！", ";": "；", ":": "："}
 def fix_punct(t):
     for k, v in PUNCT.items():
         t = t.replace(k, v)
-    t = re.sub("(?<=[%s])([,.?!;:])" % CJK, lambda m: FULL[m.group(1)], t)
-    t = re.sub("([,.?!;:])(?=[%s])" % CJK, lambda m: FULL[m.group(1)], t)
+    # runs like "..." or ",," only convert head/tail per pass; repeat until stable (idempotent)
+    for _ in range(len(t) + 1):  # bounded: each round converts at least one character
+        before = t
+        t = re.sub("(?<=[%s])([,.?!;:])" % CJK, lambda m: FULL[m.group(1)], t)
+        t = re.sub("([,.?!;:])(?=[%s])" % CJK, lambda m: FULL[m.group(1)], t)
+        if t == before:
+            break
     return t.strip()
 
 
@@ -286,30 +292,19 @@ def process_text(text, mode, normalize, vocab=None, info=None):
     """Return (text, warning). `info`, when given, receives polish_engine."""
     if info is None:
         info = {}
-    info["polish_engine"] = "none"
-    if mode == "raw":
-        return normalize(text), None
-    cleaned = normalize(clean_filler_words(normalize(text)))
-    if mode == "clean":
-        return cleaned, None
-    if len(text.strip()) < 3:
-        return normalize(text), None
-    if not ai_enabled():
-        info["polish_engine"] = "rules"
-        return cleaned, "DeepSeek 已在設定中關閉，只做規則整理。"
-    if polish_provider() == "groq":
-        info["polish_engine"] = "rules"
-        key = cloud_asr.read_key(GROQ_KEYFILE)
-        if not key:
-            return cleaned, "找不到 Groq 金鑰，已改用規則整理。"
-        result = cloud_polish.groq_polish(normalize(text), key, vocab=vocab, log=log)
-        if result is None:
-            return cleaned, "Groq 潤飾未回應，已改用規則整理。"
-        info["polish_engine"] = "groq:" + cloud_polish.POLISH_MODEL
-        return normalize(result), None
-    result, warning = ai_clean(normalize(text))
-    info["polish_engine"] = "rules" if warning else "deepseek"
-    return (cleaned if warning else normalize(result)), warning
+    polishers = []
+    disabled = None
+    if mode == "ai" and len(text.strip()) >= 3:
+        if not ai_enabled():
+            disabled = "DeepSeek 已在設定中關閉，只做規則整理。"
+        elif polish_provider() == "groq":
+            polishers = [pipeline.GroqPolisher(lambda: cloud_asr.read_key(GROQ_KEYFILE), log=log)]
+        else:
+            polishers = [pipeline.DeepSeekPolisher(lambda t: ai_clean(t))]
+    result = pipeline.process(text, mode, polishers=polishers, normalize=normalize, vocab=vocab,
+                              clean=clean_filler_words, disabled_warning=disabled)
+    info["polish_engine"] = result.polish_engine
+    return result.text, result.warning
 
 
 def deepseek_problem(original, result):
@@ -525,17 +520,33 @@ def perform_delivery(text, classify, copy_text, paste_keys, show_fallback, notif
 EARLY_FOCUS_WAIT_SECONDS = 6
 
 
+class LocalTranscriber:
+    """Adapts Daemon.transcribe_local (raw segments dict) to the pipeline protocol."""
+
+    name = "local"
+    uses_prompt = False  # local decoding uses its own PROMPT/HOTWORDS; no echo check
+
+    def __init__(self, daemon, after_groq_failure=False):
+        self._daemon = daemon
+        self._after_groq_failure = after_groq_failure
+
+    def transcribe(self, path, prompt):
+        # recorded up front so they survive a decode exception
+        self._daemon.last_asr_engine = self.name
+        self._daemon.last_asr_fallback = self._after_groq_failure
+        raw = self._daemon.transcribe_local(path)
+        return raw if isinstance(raw, dict) else {"text": raw}  # tolerate a plain-text stub
+
+
 class Daemon:
     last_summary = None  # most recent work() outcome, for status-json
 
     def __init__(self):
         from faster_whisper import WhisperModel
-        from opencc import OpenCC
         model_spec = os.path.expanduser(MODEL_DIR or read_conf().get("local_model") or "small")
         log("loading model", model_spec, "cpu_threads=%d" % CPU_THREADS,
             "OMP_WAIT_POLICY=%s" % os.environ.get("OMP_WAIT_POLICY", ""))
         self.model = WhisperModel(model_spec, device="cpu", compute_type="int8", cpu_threads=CPU_THREADS)
-        self.cc = OpenCC("s2tw")  # 只轉字：s2twp 會把正確的「權限」改成「許可權」
         # 總綱：文字交給系統輸入法（IBus）放進焦點輸入框；走不通才退回貼上。
         self.ibus = None
         if read_conf().get("delivery", "ibus").lower() != "paste":
@@ -556,7 +567,7 @@ class Daemon:
     def normalize(self, text):
         if not text:
             return text
-        return fix_punct(self.cc.convert(text).replace("臺", "台"))
+        return fix_punct(to_traditional(text))
 
     # ---- recording ----
     def start(self):
@@ -616,9 +627,10 @@ class Daemon:
 
     def transcribe(self, path):
         self.last_corrections = []
-        vocab = vocabulary.load_vocabulary(VOCAB_PATH, log=log)  # fresh each time: edits apply next utterance
+        loaded = vocabulary.load_vocabulary(VOCAB_PATH, log=log)  # fresh each time: edits apply next utterance
+        vocab = pipeline.vocab_or_builtin(loaded)
         self.last_vocab = vocab
-        if vocab is not None:
+        if loaded is not None:
             terms = vocabulary.asr_prompt_terms(vocab, budget=ASR_PROMPT_BUDGET)
             prompt = cloud_asr.build_prompt(terms)
             log("vocabulary words=%d groups=%d corrections=%d prompt_terms=%d est_tokens=%d"
@@ -627,32 +639,32 @@ class Daemon:
         else:
             prompt = cloud_asr.build_prompt(cloud_asr.DEFAULT_VOCABULARY)
             log("vocabulary missing, using built-in list")
-        text = self.transcribe_engine(path, prompt)
-        if vocab is not None and vocab.corrections:
-            text, self.last_corrections = vocabulary.apply_corrections(text, vocab.corrections)
-        return text
+        self.engine_corrections = vocab.corrections  # read by transcribe_engine
+        return self.transcribe_engine(path, prompt)
 
     def transcribe_engine(self, path, prompt):
-        self.last_asr_fallback = False
+        transcribers = []
         key = None
         if read_conf().get("asr", "groq").lower() != "local":
             key = cloud_asr.read_key(GROQ_KEYFILE)
-        result = None
         if key:
-            result = cloud_asr.groq_transcribe(path, key, prompt=prompt, log=log)
-        if result is None:
-            self.last_asr_engine = "local"
-            self.last_asr_fallback = bool(key)
-            return self.transcribe_local(path)
-        self.last_asr_engine = "groq:" + cloud_asr.DEFAULT_MODEL
-        self.last_decode = {
-            "audio": 0.0, "speech": 0.0, "segments": len(result.get("segments") or []),
-            "retried": "-", "max_temp": 0.0,
-        }
-        text = cloud_asr.drop_prompt_echo(filter_asr_result(result), prompt)
-        return self.normalize(text)
+            transcribers.append(pipeline.GroqTranscriber(key, log=log))
+        transcribers.append(LocalTranscriber(self, after_groq_failure=bool(key)))
+        result = pipeline.transcribe(path, transcribers=transcribers, prompt=prompt,
+                                     normalize=self.normalize,
+                                     corrections=getattr(self, "engine_corrections", ()))
+        self.last_corrections = result.corrections_applied
+        self.last_asr_engine = result.engine
+        self.last_asr_fallback = result.fallback
+        if result.engine != "local":
+            self.last_decode = {
+                "audio": 0.0, "speech": 0.0, "segments": len((result.raw or {}).get("segments") or []),
+                "retried": "-", "max_temp": 0.0,
+            }
+        return result.text
 
     def transcribe_local(self, path):
+        """Local decode -> unfiltered Whisper-style segments dict (pipeline filters/normalizes)."""
         path = self.load_audio(path)
         segs, info = self.model.transcribe(
             path, language="zh", beam_size=5, vad_filter=True,
@@ -668,12 +680,11 @@ class Daemon:
             "segments": len(segs), "retried": sum(1 for x in temps if x > 0),
             "max_temp": max(temps, default=0.0),
         }
-        text = filter_asr_result({"segments": [
+        return {"segments": [
             {"text": s.text, "avg_logprob": s.avg_logprob,
              "compression_ratio": s.compression_ratio, "no_speech_prob": s.no_speech_prob}
             for s in segs
-        ]})
-        return self.normalize(text)
+        ]}
 
     def work(self):
         t_start = time.time()

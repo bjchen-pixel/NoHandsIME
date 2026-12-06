@@ -15,6 +15,7 @@ import numpy as np
 from scipy.signal import resample_poly
 import cloud_asr
 import cloud_polish
+import pipeline
 import recording_archive
 import vocabulary as vocab_module
 from text_processing import (clean_filler_words, filter_asr_result, normalize_text, deepseek_clean,
@@ -39,9 +40,7 @@ logger = logging.getLogger("WhisperServer")
 
 def load_vocab(menu_words=None):
     """每次請求重新讀詞彙檔（不存在時用內建預設詞）；選單傳來的詞放最前面並去重。"""
-    loaded = vocab_module.load_vocabulary(VOCAB_PATH, log=logger.info)
-    if loaded is None:
-        loaded = vocab_module.Vocabulary(list(cloud_asr.DEFAULT_VOCABULARY), [], [], [])
+    loaded = pipeline.vocab_or_builtin(vocab_module.load_vocabulary(VOCAB_PATH, log=logger.info))
     words = []
     for word in list(menu_words or []) + list(loaded.words):
         word = word.strip()
@@ -66,6 +65,39 @@ class Cancelled(Exception):
     pass
 
 
+class LocalMacTranscriber:
+    """Adapts the local mlx decode to the pipeline protocol: returns the raw, unfiltered
+    decoded dict. Its echo check compares against its own initial_prompt, not the cloud one."""
+
+    def __init__(self, engine, audio, prompt, language, vocabulary, after_groq_failure=False):
+        self.name = "local(fallback)" if after_groq_failure else "local"
+        self.uses_prompt = True
+        self._engine = engine
+        self._audio = audio
+        self._options = engine.local_options(prompt, language, vocabulary)
+        self.echo_prompt = self._options["initial_prompt"]
+
+    def transcribe(self, _wav_path, _prompt):
+        return self._engine.decode(self._audio, **self._options)
+
+
+class CancelCheckedTranscriber:
+    """Runs check() once the wrapped transcriber returns (as the cloud and local calls did before)."""
+
+    def __init__(self, inner, check):
+        self._inner = inner
+        self._check = check
+        self.name = inner.name
+        self.uses_prompt = inner.uses_prompt
+        if hasattr(inner, "echo_prompt"):
+            self.echo_prompt = inner.echo_prompt
+
+    def transcribe(self, audio, prompt):
+        raw = self._inner.transcribe(audio, prompt)
+        self._check()
+        return raw
+
+
 class WhisperEngine:
     def __init__(self, model_name=MODEL_NAME, transcriber=None):
         self.model_name = model_name
@@ -84,7 +116,7 @@ class WhisperEngine:
             self.transcriber = mlx_whisper.transcribe
         return self.transcriber(audio, path_or_hf_repo=self.model_name, **options)
 
-    def local_transcribe(self, audio, prompt=None, language="zh", vocabulary=None):
+    def local_options(self, prompt=None, language="zh", vocabulary=None):
         options = {"temperature": (0., .2, .4, .6, .8, 1.),
                    "word_timestamps": True, "hallucination_silence_threshold": 2.,
                    "condition_on_previous_text": True,
@@ -93,29 +125,15 @@ class WhisperEngine:
             options["initial_prompt"] += " 自訂詞彙：" + "、".join(vocabulary)
         if language:
             options["language"] = language
-        decoded = self.decode(audio, **options)
-        text = normalize_text(filter_asr_result(decoded))
-        # 靜音／雜訊時 Whisper 偶爾把提示詞當結果念出來：整句都落在提示詞內就丟棄。
-        return cloud_asr.drop_prompt_echo(text, options["initial_prompt"])
+        return options
 
-    def polish(self, raw_text, vocab):
-        """ai 模式潤飾；回傳 (text, warning, engine)。失敗一律退回規則整理，仍可直接使用。"""
-        def rules(warning):
-            return clean_filler_words(raw_text), warning, "rules"
-        if len(raw_text.strip()) < 3:
-            return raw_text, None, "rules"
+    def polishers(self):
+        """(polishers, disabled_warning) for ai mode; each name is looked up at call time."""
         if not deepseek_enabled():
-            return rules("DeepSeek 已在設定中關閉，只做規則整理。")
+            return [], "DeepSeek 已在設定中關閉，只做規則整理。"
         if polish_engine_setting() == "deepseek":
-            cleaned, warning = deepseek_clean(raw_text)
-            return (rules(warning) if warning else (cleaned, None, "deepseek"))
-        key = get_groq_key()
-        if not key:
-            return rules("找不到 Groq 金鑰，已改用規則整理。")
-        cleaned = cloud_polish.groq_polish(raw_text, key, vocab=vocab, log=logger.info)
-        if cleaned is None:
-            return rules("Groq 潤飾未回應，已改用規則整理。")
-        return cleaned, None, GROQ_POLISH_ENGINE
+            return [pipeline.DeepSeekPolisher(lambda text: deepseek_clean(text))], None
+        return [pipeline.GroqPolisher(lambda: get_groq_key(), log=logger.info)], None
 
     def warmup(self):
         try:
@@ -201,34 +219,32 @@ class WhisperEngine:
             audio = audio[first:last]
             vocab = load_vocab(vocabulary)
             key = get_groq_key() if asr_engine_setting() == "groq" else None
-            raw_text = None
+            cloud_prompt = ""
+            transcribers = []
+            check = lambda: self.check_cancelled(request_id)
             if key:
                 cloud_prompt = cloud_asr.build_prompt(vocab_module.asr_prompt_terms(vocab, budget=80))
                 cloud_kwargs = {"language": language} if language else {}
-                cloud = cloud_asr.groq_transcribe(wav_path, key, prompt=cloud_prompt, log=logger.info,
-                                                  wav_bytes=audio_to_wav_bytes(audio), **cloud_kwargs)
-                self.check_cancelled(request_id)
-                if cloud is not None:
-                    raw_text = cloud_asr.drop_prompt_echo(normalize_text(filter_asr_result(cloud)), cloud_prompt)
-                    result["asr_engine"] = GROQ_ASR_ENGINE
-            if raw_text is None:
-                result["asr_engine"] = "local(fallback)" if key else "local"
-                raw_text = self.local_transcribe(audio, prompt, language, vocabulary)
-                self.check_cancelled(request_id)
-            raw_text, _ = vocab_module.apply_corrections(raw_text, vocab.corrections)
+                transcribers.append(CancelCheckedTranscriber(
+                    pipeline.GroqTranscriber(key, log=logger.info, wav_bytes=audio_to_wav_bytes(audio),
+                                             **cloud_kwargs), check))
+            transcribers.append(CancelCheckedTranscriber(
+                LocalMacTranscriber(self, audio, prompt, language, vocabulary, after_groq_failure=bool(key)), check))
+            asr = pipeline.transcribe(wav_path, transcribers=transcribers, prompt=cloud_prompt,
+                                      normalize=normalize_text, corrections=vocab.corrections)
+            result["asr_engine"] = asr.engine
+            raw_text = asr.text
             logger.info("ASR engine: %s", result["asr_engine"])
             result["raw_text"] = raw_text
             result["asr_latency"] = round(time.monotonic() - started, 3)
             if not raw_text:
                 result["latency"] = round(time.monotonic() - started, 3)
                 return result
-            if result["mode"] == "ai":
-                cleaned, warning, result["polish_engine"] = self.polish(raw_text, vocab)
-                result["text"], result["refinement_warning"] = normalize_text(cleaned), warning
-            elif result["mode"] == "clean":
-                result["text"] = clean_filler_words(raw_text)
-            else:
-                result["text"] = raw_text
+            polishers, disabled_warning = self.polishers() if result["mode"] == "ai" else ([], None)
+            processed = pipeline.process(raw_text, result["mode"], polishers=polishers, normalize=normalize_text,
+                                         vocab=vocab, clean=clean_filler_words, disabled_warning=disabled_warning)
+            result["text"], result["refinement_warning"] = processed.text, processed.warning
+            result["polish_engine"] = processed.polish_engine
             self.check_cancelled(request_id)
             result["latency"] = round(time.monotonic() - started, 3)
             logger.info("Transcription complete: mode=%s duration=%.2fs elapsed=%.2fs", result["mode"], duration, result["latency"])

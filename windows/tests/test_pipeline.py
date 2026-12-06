@@ -118,6 +118,34 @@ class AiModeTests(unittest.TestCase):
             {'role': 'user', 'content': self.TRANSCRIPT}])
 
 
+class AiRequestShapeTests(unittest.TestCase):
+    def sent_request(self, transcript):
+        opener = CapturingOpener('明天開會討論預算。')
+        pipeline.process(transcript, 'ai', key_provider=lambda: 'k',
+                         deepseek_enabled=True, opener=opener)
+        return opener.calls[0][0]
+
+    def test_sends_converted_but_not_filler_cleaned_text(self):
+        request = self.sent_request('嗯，明天开会讨论预算.')
+        payload = json.loads(request.data.decode('utf-8'))
+        self.assertEqual(payload['messages'][1]['content'], '嗯，明天開會討論預算。')
+
+    def test_request_limits_tokens_and_declares_json(self):
+        request = self.sent_request('明天开会讨论预算.')
+        payload = json.loads(request.data.decode('utf-8'))
+        self.assertEqual(payload['max_tokens'], 1024)
+        self.assertEqual(request.get_header('Content-type'), 'application/json')
+
+    def test_short_filler_input_is_kept_without_request_or_warning(self):
+        opener = RecordingOpener()
+        for transcript, expected in (('嗯，', '嗯，'), ('嗯', '嗯')):
+            self.assertEqual(
+                pipeline.process(transcript, 'ai', key_provider=lambda: 'k',
+                                 deepseek_enabled=True, opener=opener),
+                (expected, None))
+        self.assertEqual(opener.calls, [])
+
+
 class AiFallbackTests(unittest.TestCase):
     TRANSCRIPT = '嗯，明天三點開會討論預算.'
     CLEAN = '明天三點開會討論預算。'
@@ -185,6 +213,53 @@ class AiFallbackTests(unittest.TestCase):
             raise OSError('Bearer sk-test rejected')
         _, warning = self.run_ai(failing)
         self.assertNotIn('sk-test', warning)
+
+
+class SingleConversionTests(unittest.TestCase):
+    """OpenCC is not idempotent: simplified input must be converted exactly once."""
+    def run_mode(self, transcript, mode):
+        return pipeline.process(transcript, mode, key_provider=no_key,
+                                deepseek_enabled=True, opener=forbidden_opener)
+
+    def test_clean_converts_simplified_input_only_once(self):
+        self.assertEqual(self.run_mode('万里长城', 'clean'), ('萬里長城', None))
+        self.assertEqual(self.run_mode('干扰很大', 'clean'), ('干擾很大', None))
+
+    def test_ai_fallback_converts_simplified_input_only_once(self):
+        self.assertEqual(self.run_mode('万里长城', 'ai'), ('萬里長城', '找不到 DeepSeek 金鑰，已改用規則整理。'))
+        self.assertEqual(self.run_mode('干扰很大', 'ai'), ('干擾很大', '找不到 DeepSeek 金鑰，已改用規則整理。'))
+
+
+class SharedPipelineDelegationTests(unittest.TestCase):
+    def test_ai_mode_hands_converted_text_and_deepseek_polisher_to_shared_process(self):
+        from unittest import mock
+        calls = []
+
+        def fake_process(text, mode, **kwargs):
+            calls.append((text, mode, kwargs))
+            return pipeline.shared_pipeline.Result('X', 'W', 'none')
+
+        with mock.patch.object(pipeline.shared_pipeline, 'process', fake_process):
+            result = pipeline.process('万里长城', 'ai', key_provider=no_key,
+                                      deepseek_enabled=True, opener=forbidden_opener)
+        self.assertEqual(result, ('X', 'W'))
+        text, mode, kwargs = calls[0]
+        self.assertEqual((text, mode), ('萬里長城', 'ai'))
+        self.assertEqual(kwargs['normalize']('万里长城.'), pipeline.normalize_text('万里长城.'))
+        self.assertEqual([p.name for p in kwargs['polishers']], ['deepseek'])
+        self.assertTrue(all(isinstance(p, pipeline.shared_pipeline.DeepSeekPolisher)
+                            for p in kwargs['polishers']))
+
+    def test_disabled_or_keyless_ai_makes_no_request(self):
+        opener = RecordingOpener()
+        for enabled, key, warning in (
+                (False, lambda: 'k', 'DeepSeek 已在設定中關閉，只做規則整理。'),
+                (True, no_key, '找不到 DeepSeek 金鑰，已改用規則整理。')):
+            self.assertEqual(
+                pipeline.process('嗯，明天开会.', 'ai', key_provider=key,
+                                 deepseek_enabled=enabled, opener=opener),
+                ('明天開會。', warning))
+        self.assertEqual(opener.calls, [])
 
 
 if __name__ == '__main__':

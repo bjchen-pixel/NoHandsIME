@@ -32,7 +32,8 @@ class CrossPlatformTests(unittest.TestCase):
             for text in ("嗯，测试台灣API 3.14", "就是說，明天四點開會。", "Hello, Python 3.14"):
                 for mode in ("raw", "clean", "ai"):
                     with self.subTest(text=text, mode=mode):
-                        actual = linux.process_text(text, mode, shared.normalize_text)
+                        # Linux receives text that transcribe() already normalized; Windows still normalizes inside process()
+                        actual = linux.process_text(shared.normalize_text(text), mode, shared.normalize_text)
                         expected = pipeline.process(text, mode, key_provider=lambda: None, deepseek_enabled=False)
                         self.assertEqual(actual, expected)
 

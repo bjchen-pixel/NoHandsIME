@@ -374,6 +374,51 @@ class ServerTests(unittest.TestCase):
         self.use_groq({'text': 'Claude Code、Codex'})
         self.assertEqual(module.engine.transcribe_file(str(self.wav), mode='raw')['text'], '')
 
+    def test_cancel_arriving_during_groq_call_stops_before_any_text_is_produced(self):
+        module.engine.decode = lambda *a, **k: self.fail('cancelled before local fallback')
+        self.use_groq(None)
+        with patch.object(module.cloud_asr, 'groq_transcribe',
+                          lambda *a, **k: module.engine.cancel('r1')):
+            with self.assertRaises(module.Cancelled):
+                module.engine.transcribe_file(str(self.wav), mode='raw', request_id='r1')
+
+    def test_cancel_arriving_during_local_decode_stops_before_polish(self):
+        self.release.set()
+        self.config_path.write_text('asr=local\n')
+        module.engine.decode = lambda *a, **k: module.engine.cancel('r2') or {'text': '我明天開會'}
+        with patch.object(module, 'get_groq_key', lambda: 'gsk_test'), \
+             patch.object(module.cloud_polish, 'groq_polish', side_effect=AssertionError('must not polish')):
+            with self.assertRaises(module.Cancelled):
+                module.engine.transcribe_file(str(self.wav), mode='ai', request_id='r2')
+
+    def test_local_echo_is_judged_against_the_local_initial_prompt_with_menu_words(self):
+        self.release.set()
+        module.engine.decode = lambda *a, **k: {'text': '自訂詞彙：星雲'}
+        result = module.engine.transcribe_file(str(self.wav), mode='raw', vocabulary=['星雲'])
+        self.assertEqual(result['raw_text'], '')
+
+    def groq_kwargs(self, **request):
+        seen = {}
+        def fake(wav_path, key, **kwargs):
+            seen.update(kwargs)
+            return {'text': '好'}
+        with patch.object(module.cloud_asr, 'groq_transcribe', fake), \
+             patch.object(module, 'get_groq_key', lambda: 'gsk_test'):
+            module.engine.transcribe_file(str(self.wav), mode='raw', **request)
+        return seen
+
+    def test_groq_receives_language_when_given(self):
+        self.assertEqual(self.groq_kwargs(language='en')['language'], 'en')
+
+    def test_groq_gets_no_language_argument_when_language_is_none(self):
+        self.assertNotIn('language', self.groq_kwargs(language=None))
+
+    def test_simplified_menu_word_read_back_by_local_decoder_is_dropped(self):
+        self.release.set()
+        module.engine.decode = lambda *a, **k: {'text': '自訂詞彙：软件'}
+        result = module.engine.transcribe_file(str(self.wav), mode='raw', vocabulary=['软件'])
+        self.assertEqual(result['raw_text'], '')
+
     def test_asr_local_setting_never_calls_groq(self):
         self.release.set()
         self.config_path.write_text('asr=local\n')
@@ -462,6 +507,7 @@ class ServerTests(unittest.TestCase):
              patch.object(module, 'deepseek_clean', side_effect=AssertionError('offline')):
             result = self.ai_request('呃，我明天開會')
         self.assertEqual((result['text'], result['polish_engine']), ('我明天開會', 'rules'))
+        self.assertEqual(result['refinement_warning'], 'DeepSeek 已在設定中關閉，只做規則整理。')
 
     def test_raw_and_clean_modes_report_no_polish_engine(self):
         self.release.set()

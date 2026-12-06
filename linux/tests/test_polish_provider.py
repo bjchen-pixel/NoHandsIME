@@ -149,11 +149,12 @@ class WorkWiringTests(unittest.TestCase):
         self.daemon.transcribe("clip.wav")
         self.assertEqual(self.daemon.last_vocab.words, ["Groq"])
 
-    def test_transcribe_without_vocabulary_file_clears_last_vocab(self):
+    def test_transcribe_without_vocabulary_file_uses_builtin_words_as_last_vocab(self):
         self.daemon.last_vocab = "stale"
         os.remove(self.vocab_path)
         self.daemon.transcribe("clip.wav")
-        self.assertIsNone(self.daemon.last_vocab)
+        self.assertEqual(self.daemon.last_vocab.words, list(vt.cloud_asr.DEFAULT_VOCABULARY))
+        self.assertEqual(self.daemon.last_vocab.corrections, [])
 
     def run_work(self, process_text):
         with patch.object(vt, "process_text", process_text):
