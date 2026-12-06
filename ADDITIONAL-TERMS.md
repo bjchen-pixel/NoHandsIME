@@ -1,6 +1,6 @@
 # Additional Terms under GNU GPL v3, Section 7
 
-WhisperTyper is licensed under the GNU General Public License version 3 (see [LICENSE](LICENSE)),
+NoHandsIME is licensed under the GNU General Public License version 3 (see [LICENSE](LICENSE)),
 with the following additional terms permitted by Section 7 of that license.
 
 Copyright (C) 2026 BJ Chen

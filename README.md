@@ -1,14 +1,14 @@
-# WhisperTyper
+# NoHandsIME
 
 **用注音的人，終於有一個「講完就直接出字」的語音輸入工具。**  
 按熱鍵說話 → AI 潤成通順的台灣口語 → 透過系統輸入法直接打進游標位置。  
 Chrome、VS Code、Electron 程式都打得進去，不改你的剪貼簿，不跟新酷音打架。
 
-![WhisperTyper 示範：口述含口誤，約 1 秒後整理好的文字直接打進游標，輸入法維持注音](docs/demo.gif)
+![NoHandsIME 示範：口述含口誤，約 1 秒後整理好的文字直接打進游標，輸入法維持注音](docs/demo.gif)
 
 <sub>實際口述：「那個幫我記一下明天下午3點，哦不對改成4點半要跟客戶開會，記得把簡報檔案帶過去」→ 去掉贅字、只留改口後的說法、補上標點，約 1 秒打進游標；全程輸入法停在注音（右上角「注」）。</sub>
 
-[![tests](https://github.com/bjchen-pixel/WhisperTyper-Public/actions/workflows/test.yml/badge.svg)](https://github.com/bjchen-pixel/WhisperTyper-Public/actions/workflows/test.yml) [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue.svg)](LICENSE)
+[![tests](https://github.com/bjchen-pixel/NoHandsIME/actions/workflows/test.yml/badge.svg)](https://github.com/bjchen-pixel/NoHandsIME/actions/workflows/test.yml) [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue.svg)](LICENSE)
 
 macOS ✅ · Linux（GNOME / IBus）✅ · Windows 基礎可用 · 免費 Groq API · 可完全離線 · GPL-3.0  
 *Powered by OpenAI Whisper & Groq（非官方專案）*
@@ -20,7 +20,7 @@ macOS ✅ · Linux（GNOME / IBus）✅ · Windows 基礎可用 · 免費 Groq A
 > Daily-driver on macOS and Linux (GNOME); Windows still uses the older paste path.
 > **Help wanted:** KDE / fcitx5 support and a Windows TSF text service. Issues and PRs in English are welcome.
 
-📖 **[開啟圖文使用說明書（不寫程式也能跟著 AI 助理安裝）](https://bjchen-pixel.github.io/WhisperTyper-Public/)** · [PDF 版](docs/manual/WhisperTyper-使用說明書.pdf)
+📖 **[開啟圖文使用說明書（不寫程式也能跟著 AI 助理安裝）](https://bjchen-pixel.github.io/NoHandsIME/)** · [PDF 版](docs/manual/NoHandsIME-使用說明書.pdf)
 
 ---
 
@@ -28,7 +28,7 @@ macOS ✅ · Linux（GNOME / IBus）✅ · Windows 基礎可用 · 免費 Groq A
 
 多數開源語音輸入工具是以純英文鍵盤環境設計，靠「改寫剪貼簿＋模擬按 `Ctrl+V` / `Cmd+V`」送字；但在**繁體中文（注音／新酷音）、簡體拼音、日文假名、韓文**等常駐系統輸入法的環境下，模擬按鍵常與輸入法組字狀態衝突，或在瀏覽器、VS Code、Electron 對話框裡貼不進去。
 
-**WhisperTyper 走系統輸入法原生管道：**
+**NoHandsIME 走系統輸入法原生管道：**
 
 1. **按一下熱鍵說話，再按一下結束**。
 2. **雲端高速辨識＋台灣口語潤飾**（Groq Whisper `large-v3` ＋ Qwen 潤飾，斷網自動退回本機離線模型；支援自訂詞彙與同音字修正）。
@@ -51,6 +51,8 @@ macOS ✅ · Linux（GNOME / IBus）✅ · Windows 基礎可用 · 免費 Groq A
 - **🔄 跨語口述直出（講母語 → 直接填入外文）**：利用既有的「語音辨識 → LLM 處理 → 系統輸入法送字」管線，擴充**口述即時翻譯模式**（例如：開口講中文，游標處直接輸出自然道地的英文或日文）。
 - **📦 一鍵安裝體驗**：補齊三平台預編譯 Releases 與首次設定引導。
 
+> **關於名稱**：本專案原名 WhisperTyper，2026-12 起對外改名為 NoHandsIME。程式內部的名稱（Mac App 與輸入法 `WhisperTyper`／`WhisperTyperIM`、設定目錄 `~/.config/whispertyper`、Linux 服務 `voicetyper`）暫時沿用舊代號，避免已安裝的使用者需要重新設定；之後的版本會再統一。
+
 > **維護說明**：本專案為作者工作之餘自用分享的開源工具，歡迎 Fork 或搭配 AI 程式助理依自身環境修改；Issue 與功能許願會視空檔查看，恕不保證即時回覆。
 
 ---
@@ -65,7 +67,7 @@ macOS ✅ · Linux（GNOME / IBus）✅ · Windows 基礎可用 · 免費 Groq A
 
 ## 快速開始與文件導覽
 
-- **一般使用者安裝教學**：請直接閱讀 **[圖文使用說明書](https://bjchen-pixel.github.io/WhisperTyper-Public/)**（[PDF 版](docs/manual/WhisperTyper-使用說明書.pdf)）（內附可直接複製貼給 AI 助理的安裝指令）。
+- **一般使用者安裝教學**：請直接閱讀 **[圖文使用說明書](https://bjchen-pixel.github.io/NoHandsIME/)**（[PDF 版](docs/manual/NoHandsIME-使用說明書.pdf)）（內附可直接複製貼給 AI 助理的安裝指令）。
 - **開發者與架構文件**：
   - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)：專案目錄、共用模組與三平台程式架構
   - [docs/PLATFORMS.md](docs/PLATFORMS.md)：Linux `IBus` 與 macOS `Input Method Kit` 系統輸入法送字設計對照
