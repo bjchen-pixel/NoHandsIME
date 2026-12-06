@@ -6,6 +6,8 @@ Chrome、VS Code、Electron 程式都打得進去，不改你的剪貼簿，不�
 
 <!-- demo GIF 待補：錄好後放在 docs/demo.gif，並在這裡加上圖片連結 -->
 
+[![tests](https://github.com/bjchen-pixel/WhisperTyper-Public/actions/workflows/test.yml/badge.svg)](https://github.com/bjchen-pixel/WhisperTyper-Public/actions/workflows/test.yml) [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue.svg)](LICENSE)
+
 macOS ✅ · Linux（GNOME / IBus）✅ · Windows 基礎可用 · 免費 Groq API · 可完全離線 · GPL-3.0  
 *Powered by OpenAI Whisper & Groq（非官方專案）*
 
