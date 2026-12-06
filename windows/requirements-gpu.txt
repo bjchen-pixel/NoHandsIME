@@ -1,0 +1,4 @@
+# Only installed by setup.bat when an NVIDIA GPU is detected (about 2 GB).
+# CTranslate2 4.x needs CUDA 12 cuBLAS and cuDNN 9.
+nvidia-cublas-cu12
+nvidia-cudnn-cu12==9.*

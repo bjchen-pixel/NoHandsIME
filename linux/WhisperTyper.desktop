@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=WhisperTyper
+Comment=語音輸入：開始服務與常駐麥克風
+Exec=systemctl --user start voicetyper.service voicetyper-tray.service
+Icon=audio-input-microphone
+Terminal=false
+Categories=Utility;Accessibility;

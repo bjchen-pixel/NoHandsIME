@@ -1,0 +1,42 @@
+import Foundation
+@main
+struct HotkeyPolicyTests {
+    static func main() throws {
+        var state = RecordingHotkeyState()
+        precondition(state.handle(down:true,recording:false,busy:false,mode:.toggle) == .start)
+        precondition(state.handle(down:true,recording:true,busy:false,mode:.toggle) == nil, "Duplicate keydown cannot stop first recording")
+        for _ in 0..<50 { precondition(state.handle(down:true,repeated:true,recording:true,busy:false,mode:.toggle) == nil) }
+        precondition(state.handle(down:false,recording:true,busy:false,mode:.toggle) == nil, "Releasing toggle key never stops recording, regardless of hold duration")
+        precondition(state.handle(down:true,recording:true,busy:false,mode:.toggle) == .stop)
+        precondition(state.handle(down:false,recording:false,busy:false,mode:.toggle) == nil)
+        state.reset()
+        precondition(state.handle(down:true,recording:false,busy:false,mode:.hold) == .start)
+        precondition(state.handle(down:false,recording:true,busy:false,mode:.hold) == .stop)
+        precondition(state.handle(down:false,recording:false,busy:false,mode:.hold) == nil)
+        state.reset()
+        precondition(state.handle(down:true,recording:false,busy:true,mode:.hold) == nil)
+        precondition(state.handle(down:false,recording:false,busy:false,mode:.hold) == nil, "Busy presses do not arm a later stop")
+        precondition(state.handle(down:true,recording:false,busy:false,mode:.hold) == .start)
+        state.reset()
+        precondition(state.handle(down:false,recording:true,busy:false,mode:.hold) == nil, "Cancel/reset disarms key-up")
+        let right = KeyBinding(keyCode:62,modifiers:0,keyLabel:"右 Control")
+        let left = KeyBinding(keyCode:59,modifiers:0,keyLabel:"左 Control")
+        precondition(right.matchesPress(keyCode:62,flags:0x42000))
+        precondition(!right.matchesPress(keyCode:59,flags:0x40001))
+        precondition(!right.isPhysicallyDown(flags:0x40001), "Right Control releases even if Left Control remains held")
+        precondition(left.isPhysicallyDown(flags:0x40001))
+        precondition(!right.matchesPress(keyCode:62,flags:0x62002), "Unrequested Shift combination does not trigger standalone Control")
+        let combination=KeyBinding(keyCode:49,modifiers:0xC0000,keyLabel:"Space")
+        precondition(combination.isValid)
+        precondition(combination.matchesPress(keyCode:49,flags:0xC0021))
+        precondition(!combination.matchesPress(keyCode:49,flags:0x40001))
+        precondition(!KeyBinding(keyCode:0,modifiers:0,keyLabel:"A").isValid)
+        precondition(!KeyBinding(keyCode:53,modifiers:0x100000,keyLabel:"Esc").isValid)
+        precondition(!KeyBinding(keyCode:57,modifiers:0,keyLabel:"Caps Lock").isValid)
+        precondition(KeyBinding.defaultBinding.matchesPress(keyCode:100,flags:0x800000), "Fn hardware flag does not break F8")
+        let encoded=try JSONEncoder().encode(combination)
+        let decoded = try JSONDecoder().decode(KeyBinding.self,from:encoded)
+        precondition(decoded == combination)
+        print("✓ Toggle, hold, duplicate/repeat, busy/reset, left/right modifiers, chord matching and settings round-trip passed")
+    }
+}

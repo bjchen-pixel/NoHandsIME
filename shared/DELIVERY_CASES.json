@@ -1,0 +1,13 @@
+[
+  {"focus": "editable", "paste": true},
+  {"focus": "unknown", "paste": false},
+  {"focus": "unavailable", "paste": false},
+  {"focus": "none", "paste": false},
+  {"focus": "password", "paste": false},
+  {"focus": "secure", "paste": false},
+  {"focus": "readonly", "paste": false},
+  {"focus": "rejected", "paste": false},
+  {"focus": "web_document", "paste": false},
+  {"focus": "button", "paste": false},
+  {"focus": "desktop", "paste": false}
+]

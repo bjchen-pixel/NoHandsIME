@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleDevelopmentRegion</key>
+    <string>en</string>
+    <key>CFBundleDisplayName</key>
+    <string>WhisperTyper 語音輸入</string>
+    <key>CFBundleExecutable</key>
+    <string>WhisperTyperIM</string>
+    <key>CFBundleIdentifier</key>
+    <string>com.whispertyper.inputmethod.WhisperTyper</string>
+    <key>CFBundleInfoDictionaryVersion</key>
+    <string>6.0</string>
+    <key>CFBundleName</key>
+    <string>WhisperTyperIM</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>2.0.0</string>
+    <key>CFBundleVersion</key>
+    <string>14</string>
+    <key>ComponentInputModeDict</key>
+    <dict>
+        <key>tsInputModeListKey</key>
+        <dict>
+            <key>com.whispertyper.inputmethod.WhisperTyper.mode</key>
+            <dict>
+                <key>TISIconLabels</key>
+                <dict>
+                    <key>Primary</key>
+                    <string>語</string>
+                </dict>
+                <key>TISInputSourceID</key>
+                <string>com.whispertyper.inputmethod.WhisperTyper.mode</string>
+                <key>TISIntendedLanguage</key>
+                <string>zh-Hant</string>
+                <key>tsInputModeDefaultStateKey</key>
+                <true/>
+                <key>tsInputModeIsVisibleKey</key>
+                <true/>
+                <key>tsInputModePrimaryInScriptKey</key>
+                <true/>
+                <key>tsInputModeScriptKey</key>
+                <string>smUnicodeScript</string>
+            </dict>
+        </dict>
+        <key>tsVisibleInputModeOrderedArrayKey</key>
+        <array>
+            <string>com.whispertyper.inputmethod.WhisperTyper.mode</string>
+        </array>
+    </dict>
+    <key>InputMethodConnectionName</key>
+    <string>com.whispertyper.inputmethod.WhisperTyper_Connection</string>
+    <key>InputMethodServerControllerClass</key>
+    <string>WTInputController</string>
+    <key>LSUIElement</key>
+    <string>1</string>
+    <key>NSPrincipalClass</key>
+    <string>NSApplication</string>
+    <key>TISInputSourceID</key>
+    <string>com.whispertyper.inputmethod.WhisperTyper</string>
+    <key>TISIntendedLanguage</key>
+    <string>zh-Hant</string>
+</dict>
+</plist>

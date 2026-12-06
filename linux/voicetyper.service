@@ -1,0 +1,18 @@
+[Unit]
+Description=VoiceTyper local dictation daemon
+After=graphical-session.target pipewire.service
+# Restart with every desktop login (see 70-graphical-session.conf).
+PartOf=graphical-session.target
+
+[Service]
+# Idle OpenMP workers sleep instead of spinning; spinning starved decoding
+# when other programs were busy (a 46 s clip went from >30 s to ~9.5 s).
+Environment=OMP_WAIT_POLICY=PASSIVE
+ExecStart=%h/.local/share/voicetyper/venv/bin/python %h/.local/share/voicetyper/voicetyper.py
+# IBus engine restore after stop: drop-in 60-ibus-restore.conf (install-ui.sh)
+Restart=on-failure
+RestartSec=3
+# No Nice=: dictation is foreground work the user is waiting on.
+
+[Install]
+WantedBy=graphical-session.target

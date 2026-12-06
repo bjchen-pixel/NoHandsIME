@@ -1,0 +1,68 @@
+# WhisperTyper
+
+**用注音的人，終於有一個「講完就直接出字」的語音輸入工具。**  
+按熱鍵說話 → AI 潤成通順的台灣口語 → 透過系統輸入法直接打進游標位置。  
+Chrome、VS Code、Electron 程式都打得進去，不改你的剪貼簿，不跟新酷音打架。
+
+<!-- demo GIF 待補：錄好後放在 docs/demo.gif，並在這裡加上圖片連結 -->
+
+macOS ✅ · Linux（GNOME / IBus）✅ · Windows 基礎可用 · 免費 Groq API · 可完全離線 · GPL-3.0  
+*Powered by OpenAI Whisper & Groq（非官方專案）*
+
+📖 **[開啟圖文使用說明書 PDF（不寫程式也能跟著 AI 助理安裝）](docs/manual/WhisperTyper-使用說明書.pdf)**
+
+---
+
+## 為什麼做這個工具？
+
+多數開源語音輸入工具是以純英文鍵盤環境設計，靠「改寫剪貼簿＋模擬按 `Ctrl+V` / `Cmd+V`」送字；但在**繁體中文（注音／新酷音）、簡體拼音、日文假名、韓文**等常駐系統輸入法的環境下，模擬按鍵常與輸入法組字狀態衝突，或在瀏覽器、VS Code、Electron 對話框裡貼不進去。
+
+**WhisperTyper 走系統輸入法原生管道：**
+
+1. **按一下熱鍵說話，再按一下結束**。
+2. **雲端高速辨識＋台灣口語潤飾**（Groq Whisper `large-v3` ＋ Qwen 潤飾，斷網自動退回本機離線模型；支援自訂詞彙與同音字修正）。
+3. **透過作業系統標準輸入法框架（Linux `IBus`、macOS `Input Method Kit`）直接把字送進游標位置**，幾毫秒內自動切回你原本正在用的注音／英文／日文輸入法，不污染剪貼簿、也不在密碼欄誤送文字。
+
+---
+
+## 三平台現況與社群協作邀請（Roadmap & Help Wanted）
+
+這是一個由作者日常自用並開源分享的工具。目前各平台成熟度不同，誠實列出如下，**非常歡迎熟悉相關領域的朋友一起發 PR 接力完善**：
+
+| 平台 | 語音辨識 | AI 潤飾 | 文字送出管道 | 狀態與待補強項目（Help Wanted） | 平台說明 |
+|---|---|---|---|---|---|
+| **macOS**（Apple Silicon, 14+） | Groq Whisper `large-v3`（斷網退回本機 `mlx-whisper`） | Groq Qwen（可選 DeepSeek／純本機） | ✅ **Input Method Kit（`WhisperTyperIM`）** 零奪焦直出＋原生 App 智慧分流 | **日常主力可用**。待補強：Intel Mac 相容、打包獨立安裝檔 | [mac/README.md](mac/README.md) |
+| **Linux**（Ubuntu / Zorin GNOME Wayland） | Groq Whisper `large-v3`（斷網退回本機 `faster-whisper`） | Groq Qwen（可選 DeepSeek／純本機） | ✅ **IBus 系統輸入法引擎**直出（退路 AT-SPI＋貼上） | **日常主力可用**。🙌 *Help Wanted*：KDE Plasma 與 `fcitx5` 輸入法框架支援 | [linux/README.md](linux/README.md) |
+| **Windows**（10 / 11） | 本機 `faster-whisper`（NVIDIA CUDA / CPU） | DeepSeek／本機去贅詞 | 查焦點＋模擬 `Ctrl+V`（第一版架構） | **基礎可用**。🙌 *Help Wanted*：升級 Windows **TSF（Text Services Framework）** 系統輸入法送字、接上共用 Groq 辨識與詞彙模組 | [windows/README.md](windows/README.md) |
+
+### 未來發展方向（歡迎一起參與）
+- **🌏 亞洲多語系強化（CJK & Asian Languages）**：深化繁中、簡中、日文、韓文等亞洲語言的標點習慣、專有名詞詞庫與輸入法切換相容性。
+- **🔄 跨語口述直出（講母語 → 直接填入外文）**：利用既有的「語音辨識 → LLM 處理 → 系統輸入法送字」管線，擴充**口述即時翻譯模式**（例如：開口講中文，游標處直接輸出自然道地的英文或日文）。
+- **📦 一鍵安裝體驗**：補齊三平台預編譯 Releases 與首次設定引導。
+
+> **維護說明**：本專案為作者工作之餘自用分享的開源工具，歡迎 Fork 或搭配 AI 程式助理依自身環境修改；Issue 與功能許願會視空檔查看，恕不保證即時回覆。
+
+---
+
+## 隱私與金鑰說明（資料去向完全透明）
+
+- **無中間伺服器**：每位使用者在自己電腦設定免費的 [Groq API Key](https://console.groq.com/)。語音與文字由你的電腦**直接連線至 Groq 官方 API**，**絕不會經過作者的任何伺服器**。
+- **完全離線模式**：若在設定檔指定 `asr=local` 並關閉雲端潤飾，錄音與文字全程留在你的電腦本機處理，一個字都不上雲。
+- 金鑰僅存於本機（權限 `600` 或系統鑰匙圈／認證管理員），絕不寫入專案或紀錄檔。
+
+---
+
+## 快速開始與文件導覽
+
+- **一般使用者安裝教學**：請直接閱讀 **[圖文使用說明書 PDF](docs/manual/WhisperTyper-使用說明書.pdf)**（內附可直接複製貼給 AI 助理的安裝指令）。
+- **開發者與架構文件**：
+  - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)：專案目錄、共用模組與三平台程式架構
+  - [docs/PLATFORMS.md](docs/PLATFORMS.md)：Linux `IBus` 與 macOS `Input Method Kit` 系統輸入法送字設計對照
+  - [shared/RULES.md](shared/RULES.md)：三平台行為規範與密碼欄安全防護準則
+
+---
+
+## 關於作者與授權
+
+- **作者**：BJ Chen
+- **授權條款**：本專案採用 **GNU GPL v3（含第 7 條作者署名保留附加條款）** 釋出，詳見 [LICENSE](LICENSE)。歡迎自由使用、研究、修改與分享；修改或再散布時請保留程式「關於」資訊與說明文件中的原始作者名稱與網站連結。

@@ -1,0 +1,129 @@
+# 架構總覽
+
+> 建立：2026-12-05。回答「程式在哪、怎麼分工、各平台的檔案放哪、測試怎麼跑」。
+> 為什麼這樣設計、做到哪裡，看 v2/PLAN.md；三平台差異與移植方向，看 [PLATFORMS.md](PLATFORMS.md)。
+> 程式搬動或新增檔案時，同步更新本檔。
+
+## 一、流程
+
+```
+按熱鍵開始 → 錄音 → 再按一次停止
+   ↓
+辨識：Groq Whisper large-v3（附詞彙提示）──失敗／逾時／429──▶ 本機模型
+   ↓
+固定改正（詞彙檔的「錯 => 對」）→ 簡轉繁、標點
+   ↓
+潤飾（ai 模式）：Groq Qwen 3.8-27B ──失敗──▶ 規則整理（去贅詞）
+   ↓
+送字：
+  Linux       → 系統輸入法（IBus 臨時切換引擎 commit）──走不通──▶ 舊的貼上路線
+  Mac → 臨時切到自製輸入法 WhisperTyperIM，交給它 insertText → 切回原輸入法（失敗才退回查焦點＋Cmd+V）
+  Windows → 查焦點是否可編輯 → 剪貼簿＋模擬貼上
+  全部平台的最後退路 → 文字放剪貼簿＋顯示全文的提示視窗，由使用者自己貼
+```
+
+三種模式：`raw`（辨識原文）、`clean`（本機去贅詞）、`ai`（雲端潤飾，預設）。
+
+## 二、目錄與根目錄檔案
+
+| 位置 | 屬於 | 用途 |
+|---|---|---|
+| `README.md` | 全部 | 專案首頁 |
+| `.claude/CLAUDE.md` | 全部 | 給 Claude Code 的專案脈絡：總綱、慣例 |
+| `docs/` | 全部 | 文件，地圖見 [docs/README.md](README.md)；給使用者的說明書在 `docs/manual/` |
+| `shared/` | 全部 | 三平台共用規則（[RULES.md](../shared/RULES.md)）與送出行為驗收案例（`DELIVERY_CASES.json`，測試會讀） |
+| `linux/` | Linux | Linux 版全部程式、systemd 服務、GNOME 擴充功能、安裝與檢查腳本、測試 |
+| `mac/` | Mac | Swift 選單列 App 原始碼與 `Info.plist`；`mac/imk/` 是輸入法本體 WhisperTyperIM |
+| `windows/` | Windows | Windows 版程式（`whispertyper_win/` 套件）、安裝與啟動 `.bat`、測試、Windows 自己的切片計畫 |
+| `tests/` | 共用＋Mac | 共用模組的測試、Mac 後端測試（`test_server.py`，需 scipy）、Mac 的 Swift 測試、Mac 總測試腳本 `run_all.sh` |
+| `tools/` | 開發用 | `compare_asr_models.py`：辨識模型對照研究工具（S1），不進正式流程 |
+| `cloud_asr.py` | 共用（Linux、Mac） | Groq 語音辨識：讀金鑰、組詞彙提示、送出、丟掉「把提示念出來」的結果 |
+| `cloud_polish.py` | 共用（Linux、Mac） | Groq Qwen 潤飾，含不回答問題的安全檢查 |
+| `vocabulary.py` | 共用（Linux、Mac） | 詞彙檔解析：常用詞、易混淆詞組、固定改正；算辨識提示 |
+| `text_processing.py` | 共用（三平台） | 去贅詞、簡轉繁、標點、DeepSeek 潤飾、Mac 的設定與金鑰讀取 |
+| `delivery_policy.py` | 共用（Linux、Windows） | 「只有確認可編輯才自動貼上」的判斷（舊送字路線） |
+| `recording_archive.py` | Linux | 錄音存檔，保留最近 N 筆（Mac 的錄音是永久聲音樣本，不用這個） |
+| `voice_activity.py` | Mac | Silero VAD，切掉頭尾靜音 |
+| `whisper_server.py` | Mac | Mac 的 Python 辨識後端（本機 HTTP `127.0.0.1:50123`），由 Swift App 啟動 |
+| `build.sh`、`start.sh`、`stop.sh`、`start.command`、`WhisperTyper` | Mac | 編譯 App、啟動、停止、可雙擊的啟動檔 |
+
+**為什麼共用模組和 Mac 後端都在根目錄：** Mac App 以「找得到 `whisper_server.py` 的目錄」當專案根目錄，Windows 套件把根目錄加進 `sys.path`，Linux 安裝腳本從根目錄複製共用模組。要搬家必須三個平台一起改、各自測過，計畫見 REORG-PLAN.md 第四節。
+
+本機產物（不進 git）：`build/`（Mac App）、`venv/`（Mac 的 Python 環境）、`__pycache__/`。
+
+## 三、各平台
+
+### Linux（GNOME／Wayland，主力開發機）
+
+| 項目 | 位置 |
+|---|---|
+| 主程式 | [linux/voicetyper.py](../linux/voicetyper.py)：常駐服務，錄音、辨識、潤飾、送字；監聽 `$XDG_RUNTIME_DIR/voicetyper.sock` |
+| IBus 送字 | [linux/ibus_commit.py](../linux/ibus_commit.py)（判斷邏輯）、[linux/ibus_backend.py](../linux/ibus_backend.py)（IBus 接線） |
+| 狀態列圖示 | [linux/voicetyper-tray.py](../linux/voicetyper-tray.py)、`linux/icons/` |
+| 熱鍵觸發 | `linux/voicetyper-toggle`（裝到 `~/.local/bin/`），GNOME 自訂快捷鍵呼叫它 |
+| 焦點查詢 | `linux/gnome-extension/`：GNOME Shell 擴充功能，回報前景視窗（舊送字路線用） |
+| systemd | `voicetyper.service`、`voicetyper-tray.service`；drop-in `60-ibus-restore.conf`（停止後補回輸入法）、`70-graphical-session.conf`（跟著登入啟動） |
+| 閃退紀錄 | `linux/crash-watch.sh` + `voicetyper-crashwatch.service`：gnome-shell segfault 時存紀錄到 `~/.local/state/voicetyper/crashes/`（排查用，見 PLAN 雷區） |
+| 安裝／更新 | `bash linux/install-ui.sh`；檢查：`bash linux/doctor.sh` |
+| 安裝位置 | `~/.local/share/voicetyper/`（程式與 venv） |
+| 設定檔 | `~/.config/voicetyper/config`（`key=value`，項目見 [linux/README.md](../linux/README.md)） |
+| 金鑰 | `~/.config/voicetyper/groq.key`、`deepseek.key`（權限 600） |
+| 詞彙檔 | `~/.config/voicetyper/vocabulary.txt`（格式見 PLAN 附錄 B） |
+| 錄音存檔 | `~/.local/share/voicetyper/recordings/`（最近 200 筆） |
+| 紀錄 | `journalctl --user -u voicetyper`（一定要加 `-u`） |
+
+### Mac mini
+
+| 項目 | 位置 |
+|---|---|
+| 選單列 App | `mac/main.swift`（熱鍵、錄音、送字、選單）、`SessionPolicy.swift`（貼上判斷、路徑）、`HotkeyPolicy.swift`、`HotkeySettingsWindow.swift`、`ResultWindow.swift`、`IMKCommit.swift`（輸入法送字判斷）、`IMKBackend.swift`（切換輸入法、socket） |
+| 系統輸入法 | `mac/imk/`（`WhisperTyperIMMain.swift`、`Info.plist`），`build.sh` 裝到 `~/Library/Input Methods/WhisperTyperIM.app` |
+| 辨識後端 | 根目錄 `whisper_server.py`，App 啟動時自動開，每 5 秒健康檢查（異常結束或無回應時自動重啟） |
+| 編譯／啟動 | 在專案根目錄 `./build.sh`、`./start.sh`；停止 `./stop.sh` |
+| 登入自動啟動 | `mac/com.local.whispertyper.plist`（`build.sh` 同步到 `~/Library/LaunchAgents/`），設 `KeepAlive: SuccessfulExit=false` |
+| 設定檔 | `~/.config/whispertyper/config` |
+| 金鑰 | 環境變數 → `~/.config/whispertyper/groq.key`、`deepseek.key` → 鑰匙圈 |
+| 詞彙檔 | `~/.config/whispertyper/vocabulary.txt`＋App 選單的「自訂詞彙」 |
+| 錄音 | 預設存到 `~/Library/Application Support/WhisperTyper/Recordings`（可在 `~/.config/whispertyper/config` 以 `recordings_dir=` 或環境變數 `WHISPERTYPER_RECORDINGS_DIR` 指定永久保存目錄） |
+| 紀錄 | `~/Library/Logs/WhisperTyper/`（`app.log`、`server.log`、`imk.log`，超過 5 MB 自動輪替，重開機保留；`/tmp/whisper_*.log` 指向同檔以維持相容） |
+
+### Windows（仍是第一版：本機辨識＋DeepSeek）
+
+| 項目 | 位置 |
+|---|---|
+| 程式 | `windows/whispertyper_win/`：`app.py`（主流程）、`winio.py`（熱鍵 hook、剪貼簿、SendInput、UI Automation）、`pipeline.py`（整理）、`ui.py`（系統匣）、各 `*_policy.py`（可測試的判斷） |
+| 安裝／啟動 | `windows/setup.bat`、`windows/start.bat`（細節見 [windows/README.md](../windows/README.md)） |
+| 登入自動啟動 | 系統匣選單寫入 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` |
+| 設定、金鑰、紀錄 | `%APPDATA%\WhisperTyper\`（`whispertyper.log`）；金鑰也可放 Windows 認證管理員 |
+
+## 四、測試
+
+| 範圍 | 指令 | 在哪跑 |
+|---|---|---|
+| Linux | `~/.local/share/voicetyper/venv/bin/python -m unittest discover -s linux/tests` | Linux |
+| 共用模組 | `~/.local/share/voicetyper/venv/bin/python -m unittest tests/test_*.py`（`test_server.py` 在 Linux 缺 scipy 會失敗，那是 Mac 後端，不算退步） | Linux 或 Mac |
+| Windows 判斷邏輯 | `python -m unittest discover -s windows/tests -t windows` | 任何平台（不碰 Windows API）；`windows/run_tests.bat` |
+| Mac 全部 | `tests/run_all.sh`（Python 測試＋Swift 測試＋腳本語法檢查） | Mac |
+| 實機桌面 | `linux/tests/focus_live.py`（會開測試視窗）、`tests/real_model_smoke.py`（真模型） | 手動 |
+
+2026-12-05 基準：Linux 111、共用 142、Windows 97，全部通過（`test_server.py` 除外）。
+
+## 五、要改某個行為，從哪裡下手
+
+| 想改 | 檔案 |
+|---|---|
+| 辨識服務、提示詞長度 | `cloud_asr.py`、`vocabulary.py`（`asr_prompt_terms`） |
+| 潤飾的指示、模型 | `cloud_polish.py` |
+| 詞彙檔格式 | `vocabulary.py`＋PLAN 附錄 B |
+| 簡繁、標點、去贅詞 | `text_processing.py`（Linux 另有自己的 `s2tw` 轉換在 `voicetyper.py`） |
+| Linux 送字 | `linux/ibus_commit.py`（規則）、`linux/ibus_backend.py`（接線）、`linux/voicetyper.py` 的 `perform_delivery()` |
+| Mac 送字 | `mac/IMKCommit.swift`（輸入法送字判斷）、`mac/IMKBackend.swift`、`mac/imk/`；退路 `mac/SessionPolicy.swift`（判斷）、`mac/main.swift`（貼上） |
+| Windows 送字 | `windows/whispertyper_win/output_policy.py`（判斷）、`winio.py`（貼上） |
+| Linux 狀態列選單 | `linux/voicetyper-tray.py` |
+| 三平台都要遵守的行為 | 先改 `shared/RULES.md`，再改各平台 |
+
+## 六、命名
+
+- **voicetyper** 是 Linux 版的舊名，仍用在服務名、`~/.config/voicetyper/`、`~/.local/share/voicetyper/`、socket。
+- **whispertyper／WhisperTyper** 用在 Mac、Windows、App 名稱與共用模組。
+- 兩者是同一個專案。統一命名需搭配搬家腳本保留既有使用者設定，排在後續整理階段執行。

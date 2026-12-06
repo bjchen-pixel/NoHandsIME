@@ -1,0 +1,1445 @@
+import Cocoa
+import AVFoundation
+import ApplicationServices
+
+// MARK: - Floating HUD
+class FloatingHUD: NSObject {
+    static let shared = FloatingHUD()
+    var window: NSWindow!
+    var visualEffect: NSVisualEffectView!
+    var iconView: NSImageView!
+    var label: NSTextField!
+    private var pendingHide: DispatchWorkItem?
+    private let hudHeight: CGFloat = 42
+
+    override init() {
+        super.init()
+        let width: CGFloat = 280
+        let height: CGFloat = hudHeight
+
+        window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: width, height: height),
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: false
+        )
+        window.isOpaque = false
+        window.backgroundColor = .clear
+        window.level = .floating
+        window.ignoresMouseEvents = true
+        window.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary]
+        window.alphaValue = 0.0
+
+        visualEffect = NSVisualEffectView(frame: NSRect(x: 0, y: 0, width: width, height: height))
+        visualEffect.material = .hudWindow
+        visualEffect.blendingMode = .behindWindow
+        visualEffect.state = .active
+        visualEffect.wantsLayer = true
+        visualEffect.layer?.cornerRadius = height / 2
+        visualEffect.layer?.masksToBounds = true
+        visualEffect.layer?.borderWidth = 0.5
+
+        iconView = NSImageView(frame: NSRect(x: 16, y: 12, width: 18, height: 18))
+        iconView.imageScaling = .scaleProportionallyDown
+        visualEffect.addSubview(iconView)
+
+        label = NSTextField(frame: NSRect(x: 40, y: 11, width: width - 58, height: 20))
+        label.isBezeled = false
+        label.drawsBackground = false
+        label.isEditable = false
+        label.isSelectable = false
+        label.textColor = .labelColor
+        // Monospaced digits prevent horizontal jitter as 00:01 ticks during recording.
+        label.font = NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .medium)
+        label.alignment = .left
+        label.lineBreakMode = .byTruncatingTail
+        label.stringValue = "準備就緒"
+        visualEffect.addSubview(label)
+
+        window.contentView = visualEffect
+        updateAppearanceColors()
+        reposition()
+    }
+
+    private func resolveHUDStyle(_ rawText: String) -> (symbol: String, tint: NSColor, text: String) {
+        let prefixes: [(String, String, NSColor)] = [
+            ("🔴 ", "mic.fill", .systemRed),
+            ("⚡ ", "ellipsis.circle", .secondaryLabelColor),
+            ("⏳ ", "ellipsis.circle", .secondaryLabelColor),
+            ("⚠️ ", "exclamationmark.triangle.fill", .systemOrange),
+            ("✓ ", "checkmark.circle.fill", .systemGreen)
+        ]
+        for (prefix, symbol, color) in prefixes where rawText.hasPrefix(prefix) {
+            return (symbol, color, String(rawText.dropFirst(prefix.count)))
+        }
+        if rawText.contains("剪貼簿") || rawText.contains("⌘V") {
+            return ("doc.on.clipboard", .labelColor, rawText)
+        }
+        return ("waveform", .secondaryLabelColor, rawText)
+    }
+
+    private func updateAppearanceColors() {
+        let reduceTrans = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
+        visualEffect.material = reduceTrans ? .windowBackground : .hudWindow
+        visualEffect.layer?.borderWidth = reduceTrans ? 1.0 : 0.5
+        window.effectiveAppearance.performAsCurrentDrawingAppearance {
+            visualEffect.layer?.borderColor = NSColor.separatorColor.cgColor
+        }
+    }
+
+    func reposition() {
+        if let screen = NSScreen.main {
+            let screenFrame = screen.visibleFrame
+            let x = screenFrame.midX - window.frame.width / 2
+            let y = screenFrame.minY + 65
+            window.setFrameOrigin(NSPoint(x: x, y: y))
+        }
+    }
+
+    func show(text: String, autoHideAfter: TimeInterval? = nil) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self = self else { return }
+            self.pendingHide?.cancel()
+            let style = self.resolveHUDStyle(text)
+            self.label.stringValue = style.text
+            let cfg = NSImage.SymbolConfiguration(pointSize: 13, weight: .semibold)
+            self.iconView.image = NSImage(systemSymbolName: style.symbol, accessibilityDescription: nil)?
+                .withSymbolConfiguration(cfg)
+            self.iconView.contentTintColor = style.tint
+
+            let textWidth = ceil(self.label.intrinsicContentSize.width)
+            // Keep a steady 268pt minimum width across recording -> transcribing -> delivered
+            // so the HUD pill never twitches horizontally when pressing the hotkey to stop.
+            let targetWidth = min(max(textWidth + 58, 268), 520)
+            if abs(self.window.frame.width - targetWidth) > 1.5 {
+                self.window.setContentSize(NSSize(width: targetWidth, height: self.hudHeight))
+                self.visualEffect.frame = NSRect(x: 0, y: 0, width: targetWidth, height: self.hudHeight)
+                self.label.frame = NSRect(x: 40, y: 11, width: targetWidth - 58, height: 20)
+                self.reposition()
+            }
+            self.updateAppearanceColors()
+            self.window.orderFrontRegardless()
+            if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+                self.window.alphaValue = 1.0
+            } else {
+                NSAnimationContext.runAnimationGroup { context in
+                    context.duration = 0.15
+                    self.window.animator().alphaValue = 1.0
+                }
+            }
+
+            if let delay = autoHideAfter {
+                let work = DispatchWorkItem { [weak self] in self?.hide() }
+                self.pendingHide = work
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+            }
+        }
+    }
+
+    func hide() {
+        DispatchQueue.main.async { [weak self] in
+            guard let self = self else { return }
+            self.pendingHide?.cancel()
+            if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+                self.window.alphaValue = 0.0
+                self.window.orderOut(nil)
+            } else {
+                NSAnimationContext.runAnimationGroup({ context in
+                    context.duration = 0.25
+                    self.window.animator().alphaValue = 0.0
+                }, completionHandler: { [weak self] in
+                    guard let self = self else { return }
+                    if self.window.alphaValue == 0.0 {
+                        self.window.orderOut(nil)
+                    }
+                })
+            }
+        }
+    }
+}
+
+#if !(PIPELINE_TEST || HOTKEY_ADAPTER_TEST)
+private let kAppLogURL = ProjectPaths.preparePersistentLog(named: "app.log", legacyTmpName: "whisper_app.log")
+#endif
+
+func appLog(_ msg: String) {
+    #if PIPELINE_TEST || HOTKEY_ADAPTER_TEST
+    let logURL = URL(fileURLWithPath: "/tmp/whispertyper-tests.log")
+    #else
+    let logURL = kAppLogURL
+    #endif
+    let line = "[\(Date())] \(msg)\n"
+    if let data = line.data(using: .utf8) {
+        if let handle = try? FileHandle(forWritingTo: logURL) {
+            handle.seekToEndOfFile()
+            handle.write(data)
+            try? handle.close()
+        } else {
+            try? data.write(to: logURL)
+        }
+    }
+}
+
+// MARK: - App Delegate
+class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
+    let instanceLock = SingleInstanceLock()
+    private var isTerminating = false
+    var statusItem: NSStatusItem!
+    var audioRecorder: AVAudioRecorder?
+    var isRecording = false
+    var isTranscribing = false
+    var isToggleMode = false
+    
+    var recordingStartedAt: Date?
+    var keyState = RecordingHotkeyState()
+    var hardwareKeyDown = false
+    var shortcut: KeyBinding = {
+        if let data = UserDefaults.standard.data(forKey: "recordingShortcut"),
+           let binding = try? JSONDecoder().decode(KeyBinding.self, from: data), binding.isValid { return binding }
+        return .defaultBinding
+    }()
+    var activationMode = ActivationMode(rawValue: UserDefaults.standard.string(forKey: "activationMode") ?? "") ?? .toggle
+    var settingsWindow: HotkeySettingsWindowController?
+    var shortcutInfoItem: NSMenuItem!
+    var localMonitor: Any?
+    
+    var eventTap: CFMachPort?
+    var runLoopSource: CFRunLoopSource?
+    var serverProcess: Process?
+    var globalMonitor: Any?
+    var editorAccessibilityObservers: [NSObjectProtocol] = []
+    var preparedEditorPIDs: Set<pid_t> = []
+    var preparingEditorPIDs: [pid_t: UUID] = [:]
+    
+    var currentMode = ProcessingMode.restored(UserDefaults.standard.string(forKey: "processingMode"))
+    var preferences = UserDefaults.standard
+    var networkSession = URLSession.shared
+    static let pasteEventTag: Int64 = 0x57545950
+    var deliveryPasteboard: NSPasteboard { NSPasteboard.general }
+    var targetCaptureReason = "尚未擷取輸入位置"
+    var lastRecordingTarget: (pid: pid_t?, element: AXUIElement?, reason: String)?
+    
+    var audioFileURL = ProjectPaths.recordings.appendingPathComponent(UUID().uuidString + ".wav")
+    var lastRecordingURL: URL?
+    var transcriptionTask: URLSessionDataTask?
+    var gate = SessionGate()
+    var meterTimer: Timer?
+    var targetPID: pid_t?
+    var targetElement: AXUIElement?
+    var latestText = ""
+    var latestRawText = ""
+    var latestDetail = ""
+    var latestRequestID: UUID?
+    var pendingPasteRequest: UUID?
+    var backendReady = false
+    var backendAvailable = false
+    var backendVersion = 0
+    var backendError: String?
+    var healthPollTimer: Timer?
+    var clipboardRestore: (() -> Void)?
+    lazy var imkBackend: MacIMKBackend = {
+        let b = MacIMKBackend()
+        b.shouldAbortWait = { [weak self] in
+            guard let self = self, let id = self.pendingPasteRequest else { return false }
+            return !self.gate.canDeliver(id)
+        }
+        return b
+    }()
+    lazy var imkCommitter = IMKCommitter(
+        backend: imkBackend,
+        ownPrefix: MacIMKConstants.parentID,
+        modeID: MacIMKConstants.modeID,
+        focusTimeout: 0.45
+    )
+    lazy var resultWindow = ResultWindowController()
+    var fallbackWindow: FallbackResultWindowController?
+    var autoPasteItem: NSMenuItem!
+    var autoPaste = UserDefaults.standard.object(forKey: "autoPaste") as? Bool ?? true
+    var vocabulary = UserDefaults.standard.stringArray(forKey: "vocabulary") ?? []
+    let serverURL = URL(string: "http://127.0.0.1:50123/transcribe")!
+    let healthURL = URL(string: "http://127.0.0.1:50123/health")!
+    let modeURL = URL(string: "http://127.0.0.1:50123/mode")!
+    
+    // Status menu items
+    var statusMenuItem: NSMenuItem!
+    var toggleMenuItem: NSMenuItem!
+    var rawModeItem: NSMenuItem!
+    var cleanModeItem: NSMenuItem!
+    var aiModeItem: NSMenuItem!
+    var permissionTimer: Timer?
+    
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        // Also recognize older builds which do not hold the new advisory lock.
+        let duplicate = Bundle.main.bundleIdentifier.map { identifier in
+            NSRunningApplication.runningApplications(withBundleIdentifier: identifier)
+                .contains { $0.processIdentifier != ProcessInfo.processInfo.processIdentifier }
+        } ?? false
+        guard !duplicate, instanceLock.acquire(at: ProjectPaths.instanceLock) else {
+            appLog("Duplicate instance prevented before keyboard/server initialization")
+            NSApp.terminate(nil); return
+        }
+        if let files = try? FileManager.default.contentsOfDirectory(at: ProjectPaths.recordings, includingPropertiesForKeys: [.contentModificationDateKey]) {
+            for file in files where file.pathExtension == "wav" {
+                if let date = try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate, date < Date().addingTimeInterval(-86400) { try? FileManager.default.removeItem(at: file) }
+            }
+        }
+        appLog("WhisperTyper \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "development") launching. AXIsProcessTrusted: \(AXIsProcessTrusted()) mode=\(currentMode)")
+        setupStatusItem()
+        checkPermissions()
+        imkBackend.ensureRegisteredAndRunning()
+        imkBackend.restoreIfStuckOnOwnSource()
+        ensureServerRunning()
+        setupEventTap()
+        setupGlobalNSEventMonitor()
+        setupEditorAccessibility()
+        resultWindow.onCopy = { [weak self] text in _ = self?.copyText(text) }
+        resultWindow.onPaste = { [weak self] text in self?.pasteManually(text) }
+        resultWindow.onRetry = { [weak self] in self?.retryLastRecording() }
+        
+        healthPollTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
+            self?.pollBackendHealth()
+        }
+        // Polling timer to automatically activate hotkey if needed
+        permissionTimer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { [weak self] _ in
+            guard let self = self else { return }
+            if self.eventTap == nil {
+                self.setupEventTap()
+            }
+        }
+    }
+    
+    func applicationWillTerminate(_ notification: Notification) {
+        isTerminating = true
+        for observer in editorAccessibilityObservers { NSWorkspace.shared.notificationCenter.removeObserver(observer) }
+        editorAccessibilityObservers.removeAll()
+        permissionTimer?.invalidate()
+        healthPollTimer?.invalidate()
+        meterTimer?.invalidate()
+        transcriptionTask?.cancel()
+        finishAudioRecording()
+        clipboardRestore?()
+        imkBackend.restoreIfStuckOnOwnSource(preferred: imkCommitter.lastRealSource)
+        if let id = gate.active { cancelBackend(id) }
+        if let url = lastRecordingURL { ProjectPaths.removeTemporaryRecording(url) }
+        ProjectPaths.removeTemporaryRecording(audioFileURL)
+        if let mon = globalMonitor {
+            NSEvent.removeMonitor(mon)
+        }
+        if let monitor = localMonitor { NSEvent.removeMonitor(monitor) }
+        if let proc = serverProcess, proc.isRunning {
+            proc.terminate()
+        }
+    }
+    
+    // MARK: - Status Bar Setup
+    private func applyStatusIcon(_ icon: String) {
+        guard let button = statusItem?.button else { return }
+        let symbolName: String
+        let accessibilityLabel: String
+        switch icon {
+        case "🔴":
+            symbolName = "waveform"
+            accessibilityLabel = "WhisperTyper 錄音中"
+        case "⏳", "⚡":
+            symbolName = "ellipsis.circle"
+            accessibilityLabel = "WhisperTyper 處理中"
+        case "⚠️":
+            symbolName = "exclamationmark.triangle"
+            accessibilityLabel = "WhisperTyper 注意事項"
+        case "📄":
+            symbolName = "doc.on.clipboard"
+            accessibilityLabel = "WhisperTyper 已複製到剪貼簿"
+        default:
+            symbolName = "mic"
+            accessibilityLabel = "WhisperTyper 語音輸入"
+        }
+        if let image = NSImage(systemSymbolName: symbolName, accessibilityDescription: accessibilityLabel) {
+            image.isTemplate = true
+            button.image = image
+            button.title = ""
+        } else {
+            button.image = nil
+            button.title = icon
+        }
+    }
+
+    func setupStatusItem() {
+        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        applyStatusIcon("🎙️")
+        if let button = statusItem.button {
+            button.toolTip = "WhisperTyper · \(shortcut.display) · \(activationMode.title)"
+        }
+        
+        let menu = NSMenu()
+
+        // Status: what the app is doing and how to start it.
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "開發版"
+        let titleItem = NSMenuItem(title: "WhisperTyper \(version)", action: nil, keyEquivalent: "")
+        titleItem.isEnabled = false
+        menu.addItem(titleItem)
+        statusMenuItem = NSMenuItem(title: "狀態：正在連接辨識引擎…", action: nil, keyEquivalent: "")
+        statusMenuItem.isEnabled = false
+        menu.addItem(statusMenuItem)
+        shortcutInfoItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+        shortcutInfoItem.isEnabled = false
+        menu.addItem(shortcutInfoItem)
+
+        // Everyday actions.
+        menu.addItem(NSMenuItem.separator())
+        toggleMenuItem = NSMenuItem(title: "開始錄音", action: #selector(toggleRecordingFromMenu), keyEquivalent: "r")
+        toggleMenuItem.keyEquivalentModifierMask = [.control, .option]
+        menu.addItem(toggleMenuItem)
+        let cancelItem = NSMenuItem(title: "取消本次輸入", action: #selector(cancelCurrent), keyEquivalent: "\u{1b}")
+        cancelItem.keyEquivalentModifierMask = []
+        menu.addItem(cancelItem)
+        menu.addItem(NSMenuItem(title: "重試最後一段錄音", action: #selector(retryLastRecording), keyEquivalent: "t"))
+        menu.addItem(NSMenuItem(title: "最近結果…", action: #selector(showLatestResult), keyEquivalent: "l"))
+
+        // Polishing mode (flat checkmarked group without nonstandard indentation per Apple HIG menus.md).
+        menu.addItem(NSMenuItem.separator())
+        let modeHeader = NSMenuItem(title: "潤飾模式", action: nil, keyEquivalent: "")
+        modeHeader.isEnabled = false
+        menu.addItem(modeHeader)
+        cleanModeItem = NSMenuItem(title: "去贅字（規則整理）", action: #selector(setCleanMode), keyEquivalent: "1")
+        cleanModeItem.state = currentMode == "clean" ? .on : .off
+        menu.addItem(cleanModeItem)
+        aiModeItem = NSMenuItem(title: "AI 整理（Groq）", action: #selector(setAiMode), keyEquivalent: "2")
+        aiModeItem.state = currentMode == "ai" ? .on : .off
+        menu.addItem(aiModeItem)
+        rawModeItem = NSMenuItem(title: "原文（不整理）", action: #selector(setRawMode), keyEquivalent: "3")
+        rawModeItem.state = currentMode == "raw" ? .on : .off
+        menu.addItem(rawModeItem)
+
+        // Settings.
+        menu.addItem(NSMenuItem.separator())
+        autoPasteItem = NSMenuItem(title: "自動輸入到游標位置", action: #selector(toggleAutoPaste), keyEquivalent: "")
+        autoPasteItem.state = autoPaste ? .on : .off
+        menu.addItem(autoPasteItem)
+        menu.addItem(NSMenuItem(title: "自訂詞彙…", action: #selector(editVocabulary), keyEquivalent: ""))
+        menu.addItem(NSMenuItem(title: "快捷鍵與錄音方式…", action: #selector(showHotkeySettings), keyEquivalent: ","))
+
+        // Rarely needed maintenance lives in one submenu.
+        let troubleItem = NSMenuItem(title: "疑難排解", action: nil, keyEquivalent: "")
+        let trouble = NSMenu(title: "疑難排解")
+        trouble.addItem(NSMenuItem(title: "檢查辨識引擎", action: #selector(testTranscription), keyEquivalent: ""))
+        trouble.addItem(NSMenuItem(title: "重新啟動辨識引擎", action: #selector(restartServer), keyEquivalent: ""))
+        trouble.addItem(NSMenuItem.separator())
+        trouble.addItem(NSMenuItem(title: "清除最近結果與暫存錄音", action: #selector(clearRecentData), keyEquivalent: ""))
+        trouble.addItem(NSMenuItem(title: "開啟「輔助使用」設定…", action: #selector(openAccessibilitySettings), keyEquivalent: ""))
+        troubleItem.submenu = trouble
+        menu.addItem(troubleItem)
+
+        menu.addItem(NSMenuItem.separator())
+        menu.addItem(NSMenuItem(title: "結束 WhisperTyper", action: #selector(quitApp), keyEquivalent: "q"))
+
+        statusItem.menu = menu
+        refreshShortcutUI()
+    }
+
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        let busy = isRecording || isTranscribing || pendingPasteRequest != nil
+        switch menuItem.action {
+        case #selector(cancelCurrent):
+            return busy
+        case #selector(retryLastRecording):
+            guard !busy, let url = lastRecordingURL else { return false }
+            return FileManager.default.fileExists(atPath: url.path)
+        case #selector(showLatestResult):
+            return !latestText.isEmpty
+        case #selector(showHotkeySettings), #selector(clearRecentData), #selector(restartServer):
+            return !busy
+        default:
+            return true
+        }
+    }
+
+    func refreshShortcutUI() {
+        shortcutInfoItem.title = "快捷鍵：\(shortcut.display) · \(activationMode.title)"
+        statusItem.button?.toolTip = "WhisperTyper · \(shortcut.display) · \(activationMode.title)"
+    }
+
+    @objc func showHotkeySettings() {
+        guard !isRecording && !isTranscribing && pendingPasteRequest == nil else {
+            self.showHUD("請先結束或取消本次輸入，再調整設定", autoHideAfter: 2); return
+        }
+        if settingsWindow == nil { settingsWindow = HotkeySettingsWindowController() }
+        settingsWindow?.onSave = { [weak self] binding, mode in
+            self?.applyHotkeySettings(binding, mode: mode) ?? false
+        }
+        settingsWindow?.display(binding: shortcut, mode: activationMode)
+    }
+
+    @discardableResult
+    func applyHotkeySettings(_ binding: KeyBinding, mode: ActivationMode) -> Bool {
+        guard binding.isValid else { return false }
+        guard !isRecording && !isTranscribing && pendingPasteRequest == nil else {
+            showHUD("請先結束或取消本次輸入，再儲存快捷鍵", autoHideAfter: 2)
+            return false
+        }
+        shortcut = binding; activationMode = mode; keyState.reset(); hardwareKeyDown = false
+        preferences.set(try? JSONEncoder().encode(binding), forKey: "recordingShortcut")
+        preferences.set(mode.rawValue, forKey: "activationMode")
+        refreshShortcutUI()
+        showHUD("已設定 \(binding.display) · \(mode == .toggle ? "按一下切換" : "按住說話")", autoHideAfter: 2)
+        return true
+    }
+    
+    @objc func setCleanMode() { switchMode("clean") }
+    @objc func setAiMode() { switchMode("ai") }
+    @objc func setRawMode() { switchMode("raw") }
+    
+    func switchMode(_ mode: String) {
+        guard ProcessingMode.isValid(mode) else { return }
+        currentMode = mode
+        preferences.set(mode, forKey: "processingMode")
+        appLog("Processing mode selected: \(mode)")
+        cleanModeItem.state = (mode == "clean") ? .on : .off
+        aiModeItem.state = (mode == "ai") ? .on : .off
+        rawModeItem.state = (mode == "raw") ? .on : .off
+        
+        var req = URLRequest(url: modeURL)
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        let body = ["mode": mode]
+        req.httpBody = try? JSONSerialization.data(withJSONObject: body)
+        networkSession.dataTask(with: req).resume()
+        
+        NSSound(named: "Pop")?.play()
+        let desc = mode == "ai" ? "AI 整理" : (mode == "clean" ? "去贅字" : "原文")
+        updateStatus(icon: "🎙️", text: "已切換：\(desc)")
+        self.showHUD("已切換：\(desc)", autoHideAfter: 1.2)
+    }
+    
+    func updateStatus(icon: String, text: String) {
+        DispatchQueue.main.async {
+            self.applyStatusIcon(icon)
+            self.statusMenuItem.title = "狀態：\(text)"
+            if self.isRecording {
+                self.toggleMenuItem.title = "停止並送出"
+            } else {
+                self.toggleMenuItem.title = "開始錄音"
+            }
+        }
+    }
+
+    func showHUD(_ text: String, autoHideAfter: TimeInterval? = nil) {
+        FloatingHUD.shared.show(text: text, autoHideAfter: autoHideAfter)
+    }
+
+    func pasteShortcutEvents() -> [CGEvent]? {
+        guard let source = CGEventSource(stateID: .combinedSessionState),
+              let commandDown = CGEvent(keyboardEventSource: source, virtualKey: 55, keyDown: true),
+              let down = CGEvent(keyboardEventSource: source, virtualKey: 9, keyDown: true),
+              let up = CGEvent(keyboardEventSource: source, virtualKey: 9, keyDown: false),
+              let commandUp = CGEvent(keyboardEventSource: source, virtualKey: 55, keyDown: false) else { return nil }
+        commandDown.flags = .maskCommand
+        down.flags = .maskCommand; up.flags = .maskCommand
+        commandUp.flags = []
+        let events = [commandDown, down, up, commandUp]
+        for event in events { event.setIntegerValueField(.eventSourceUserData, value: Self.pasteEventTag) }
+        return events
+    }
+
+    func postPasteShortcut() -> Bool {
+        guard let events = pasteShortcutEvents() else { return false }
+        for event in events { event.post(tap: .cghidEventTap) }
+        return true
+    }
+    
+    // MARK: - Server Management
+    func pollBackendHealth() {
+        guard !isRecording, !isTranscribing else { return }
+        ensureServerRunning(quietWhenAlreadyReady: backendReady)
+    }
+
+    func ensureServerRunning(quietWhenAlreadyReady: Bool = false) {
+        checkServerHealth { [weak self] ready in
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                if ready {
+                    if !quietWhenAlreadyReady {
+                        self.updateStatus(icon: "🎙️", text: "引擎已就緒 · \(self.shortcut.display) 開始")
+                    }
+                } else if self.backendAvailable && self.backendVersion < 2 {
+                    self.updateStatus(icon: "⚠️", text: "舊版引擎仍在執行，請先結束舊版再啟動")
+                } else if let error = self.backendError, self.backendAvailable {
+                    self.updateStatus(icon: "⚠️", text: error)
+                } else if self.backendAvailable || self.serverProcess?.isRunning == true {
+                    self.updateStatus(icon: "⏳", text: "模型準備中，請稍候")
+                } else {
+                    self.updateStatus(icon: "⏳", text: "正在啟動辨識引擎")
+                    self.launchServer()
+                }
+            }
+        }
+    }
+
+    func checkServerHealth(completion: @escaping (Bool) -> Void) {
+        var request = URLRequest(url: healthURL)
+        request.timeoutInterval = 2
+        networkSession.dataTask(with: request) { [weak self] data, response, error in
+            guard let data = data,
+                  let http = response as? HTTPURLResponse, http.statusCode == 200,
+                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                DispatchQueue.main.async {
+                    self?.backendAvailable = false; self?.backendReady = false
+                    completion(false)
+                }
+                return
+            }
+            let version = json["api_version"] as? Int ?? 1
+            let ready = json["status"] as? String == "ready" && version >= 2
+            DispatchQueue.main.async {
+                self?.backendReady = ready
+                self?.backendAvailable = true
+                self?.backendVersion = version
+                self?.backendError = json["error"] as? String
+                // Health is server state, never an authority for the user's
+                // selection: an older response may arrive after a mode switch.
+                completion(ready)
+            }
+        }.resume()
+    }
+
+    func launchServer() {
+        guard serverProcess?.isRunning != true else { return }
+        let projectDir = ProjectPaths.root
+        let pythonBin = projectDir.appendingPathComponent("venv/bin/python").path
+        let scriptPath = projectDir.appendingPathComponent("whisper_server.py").path
+        
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: pythonBin)
+        proc.arguments = [scriptPath]
+        proc.currentDirectoryURL = projectDir
+        
+        let logURL = ProjectPaths.preparePersistentLog(named: "server.log", legacyTmpName: "whisper_server.log")
+        if let logHandle = try? FileHandle(forWritingTo: logURL) {
+            logHandle.seekToEndOfFile()
+            proc.standardOutput = logHandle
+            proc.standardError = logHandle
+        }
+
+        proc.terminationHandler = { [weak self] terminated in
+            DispatchQueue.main.async {
+                guard let self = self, !self.isTerminating, self.serverProcess === terminated else { return }
+                self.serverProcess = nil
+                self.backendReady = false
+                appLog("whisper_server terminated unexpectedly (status=\(terminated.terminationStatus)); scheduling restart")
+                self.updateStatus(icon: "⏳", text: "辨識引擎中斷，正在重新啟動…")
+                self.ensureServerRunning()
+            }
+        }
+        
+        do {
+            try proc.run()
+            self.serverProcess = proc
+            DispatchQueue.global().async {
+                for _ in 0..<90 {
+                    Thread.sleep(forTimeInterval: 1.0)
+                    var alive = false
+                    let sem = DispatchSemaphore(value: 0)
+                    self.checkServerHealth { isAlive in
+                        alive = isAlive
+                        sem.signal()
+                    }
+                    sem.wait()
+                    if alive {
+                        DispatchQueue.main.async {
+                            self.updateStatus(icon: "🎙️", text: "引擎已就緒 · \(self.shortcut.display) 開始")
+                        }
+                        return
+                    }
+                }
+                DispatchQueue.main.async {
+                    self.updateStatus(icon: "⚠️", text: "後台啟動超時")
+                }
+            }
+        } catch {
+            print("Failed to launch server: \(error)")
+            updateStatus(icon: "⚠️", text: "無法啟動後台服務")
+        }
+    }
+    
+    @objc func restartServer() {
+        guard !isRecording && !isTranscribing else { return }
+        backendReady = false
+        if let proc = serverProcess, proc.isRunning {
+            proc.terminationHandler = { [weak self] _ in
+                DispatchQueue.main.async { self?.serverProcess = nil; self?.ensureServerRunning() }
+            }
+            proc.terminate()
+        } else {
+            updateStatus(icon: "⏳", text: "正在檢查既有引擎")
+            ensureServerRunning()
+        }
+    }
+    
+    // MARK: - Permissions Check
+    func checkPermissions() {
+        let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
+        let axTrusted = AXIsProcessTrustedWithOptions(options)
+        if !axTrusted {
+            print("Notice: Accessibility permission not granted yet.")
+        }
+        
+        if #available(macOS 10.14, *) {
+            switch AVCaptureDevice.authorizationStatus(for: .audio) {
+            case .notDetermined:
+                AVCaptureDevice.requestAccess(for: .audio) { granted in
+                    print("Microphone access response: \(granted)")
+                }
+            case .denied, .restricted:
+                print("Microphone access denied.")
+            case .authorized:
+                print("Microphone access authorized.")
+            @unknown default:
+                break
+            }
+        }
+    }
+    
+    // MARK: - Recording lifecycle
+    func setupEditorAccessibility() {
+        let center = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didActivateApplicationNotification] {
+            editorAccessibilityObservers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] notification in
+                guard let self = self, !self.imkDeliveryAvailable() else { return }
+                guard let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
+                self.prepareEditorAccessibility(pid: app.processIdentifier, bundleIdentifier: app.bundleIdentifier, bundleURL: app.bundleURL)
+            })
+        }
+        editorAccessibilityObservers.append(center.addObserver(forName: NSWorkspace.didTerminateApplicationNotification, object: nil, queue: .main) { [weak self] notification in
+            guard let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
+            self?.forgetEditorAccessibility(pid: app.processIdentifier)
+        })
+        if !imkDeliveryAvailable() {
+            for app in NSWorkspace.shared.runningApplications {
+                prepareEditorAccessibility(pid: app.processIdentifier, bundleIdentifier: app.bundleIdentifier, bundleURL: app.bundleURL)
+            }
+        }
+    }
+
+    func forgetEditorAccessibility(pid: pid_t) {
+        preparedEditorPIDs.remove(pid)
+        preparingEditorPIDs.removeValue(forKey: pid)
+    }
+
+    func requestEditorAccessibility(pid: pid_t, bundleIdentifier: String?) -> AXError {
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app, 0.4)
+        // Chromium exposes its renderer accessibility tree through this AX attribute.
+        if EditorAccessibilityPolicy.usesChromiumAccessibility(bundleIdentifier) {
+            return AXUIElementSetAttributeValue(app, "AXEnhancedUserInterface" as CFString, kCFBooleanTrue)
+        }
+        // Electron documents this attribute for third-party assistive tools:
+        // https://github.com/electron/electron/blob/main/docs/tutorial/accessibility.md
+        let manualError = AXUIElementSetAttributeValue(app, "AXManualAccessibility" as CFString, kCFBooleanTrue)
+        guard manualError != .success,
+              let bundleURL = NSWorkspace.shared.runningApplications.first(where: { $0.processIdentifier == pid })?.bundleURL,
+              EditorAccessibilityPolicy.needsInitialization(bundleIdentifier: bundleIdentifier, bundleURL: bundleURL) else {
+            return manualError
+        }
+        return AXUIElementSetAttributeValue(app, "AXEnhancedUserInterface" as CFString, kCFBooleanTrue)
+    }
+
+    func prepareEditorAccessibility(pid: pid_t, bundleIdentifier: String?, bundleURL: URL? = nil) {
+        guard EditorAccessibilityPolicy.needsInitialization(bundleIdentifier: bundleIdentifier, bundleURL: bundleURL),
+              !preparedEditorPIDs.contains(pid), preparingEditorPIDs[pid] == nil else { return }
+        let token = UUID()
+        preparingEditorPIDs[pid] = token
+        // Never wait for another app inside the keyboard event tap/main loop.
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            guard let self = self else { return }
+            let error = self.requestEditorAccessibility(pid: pid, bundleIdentifier: bundleIdentifier)
+            DispatchQueue.main.async { [weak self] in
+                guard let self = self, self.preparingEditorPIDs[pid] == token else { return }
+                self.preparingEditorPIDs.removeValue(forKey: pid)
+                if error == .success { self.preparedEditorPIDs.insert(pid) }
+                appLog("Editor accessibility initialization: pid=\(pid) ax=\(error.rawValue)")
+            }
+        }
+    }
+
+    func readFocusedAttribute(_ element: AXUIElement) -> (AXError, AXUIElement?) {
+        var value: CFTypeRef?
+        let error = AXUIElementCopyAttributeValue(element, kAXFocusedUIElementAttribute as CFString, &value)
+        guard error == .success, let value = value,
+              CFGetTypeID(value) == AXUIElementGetTypeID() else { return (error == .success ? .noValue : error, nil) }
+        return (.success, unsafeBitCast(value, to: AXUIElement.self))
+    }
+
+    func focusedElement(for pid: pid_t) -> (error: AXError, element: AXUIElement?, source: String) {
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app, 0.2)
+        let direct = readFocusedAttribute(app)
+        if let element = direct.1 { return (direct.0, element, "app") }
+        // Some embedded editors do not expose the app-level focus immediately.
+        // A system-level focus is usable only if it belongs to the same app.
+        let system = AXUIElementCreateSystemWide()
+        AXUIElementSetMessagingTimeout(system, 0.2)
+        let fallback = readFocusedAttribute(system)
+        if let element = fallback.1 {
+            var observedPID: pid_t = 0
+            if AXUIElementGetPid(element, &observedPID) == .success, observedPID == pid {
+                return (fallback.0, element, "system")
+            }
+        }
+        return (direct.0, nil, "unavailable")
+    }
+
+    func inspectFocusedElement(_ element: AXUIElement) -> (problem: String?, role: String?) {
+        AXUIElementSetMessagingTimeout(element, 0.2)
+        var role: CFTypeRef?
+        var subrole: CFTypeRef?
+        AXUIElementCopyAttributeValue(element, kAXRoleAttribute as CFString, &role)
+        AXUIElementCopyAttributeValue(element, kAXSubroleAttribute as CFString, &subrole)
+        let roleName = role as? String
+        let subroleName = subrole as? String
+        if subroleName == "AXSecureTextField" || roleName == "AXSecureTextField" || roleName == "AXStaticText" || InputTargetPolicy.isWebShell(roleName) {
+            return (InputTargetPolicy.blockReason(role: roleName, subrole: subroleName, supportsTextSelection: false), roleName)
+        }
+        // A standard text role is confirmed only when its value can be changed.
+        // An explicit "not settable" result is a readonly field.
+        if InputTargetPolicy.textRoles.contains(roleName ?? "") {
+            var settable = DarwinBoolean(false)
+            let setError = AXUIElementIsAttributeSettable(element, kAXValueAttribute as CFString, &settable)
+            let valueSettable: Bool? = setError == .success ? settable.boolValue : nil
+            return (InputTargetPolicy.blockReason(role: roleName, subrole: subroleName, supportsTextSelection: false, valueSettable: valueSettable), roleName)
+        }
+        // Custom editors may expose a selected text range on a generic element.
+        // A web document is already excluded above and is never treated as one.
+        var selection: CFTypeRef?
+        let error = AXUIElementCopyAttributeValue(element, kAXSelectedTextRangeAttribute as CFString, &selection)
+        let supportsSelection = error == .success && selection.map { CFGetTypeID($0) == AXValueGetTypeID() } == true
+        return (InputTargetPolicy.blockReason(role: roleName, subrole: subroleName, supportsTextSelection: supportsSelection), roleName)
+    }
+
+    func inputTargetProblem(_ element: AXUIElement) -> String? {
+        inspectFocusedElement(element).problem
+    }
+
+    /// Bundle id of the frontmost app, read without any Accessibility query.
+    func frontmostBundleIdentifier() -> String? {
+        NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+    }
+
+    func imkDeliveryAvailable() -> Bool {
+        (try? imkBackend.available()) == true
+    }
+
+    func attemptIMKDelivery(_ text: String) -> IMKCommitResult {
+        imkCommitter.deliver(text)
+    }
+
+    func captureTarget() {
+        clipboardRestore?(); clipboardRestore = nil
+        let frontmost = NSWorkspace.shared.frontmostApplication
+        targetPID = frontmost?.processIdentifier
+        targetElement = nil
+        if imkDeliveryAvailable() {
+            targetCaptureReason = ""
+            appLog("Target captured (IMK active, skipping early AX scan): frontmost=\(frontmost?.bundleIdentifier ?? "unknown") pid=\(targetPID ?? 0)")
+            return
+        }
+        if let app = frontmost { prepareEditorAccessibility(pid: app.processIdentifier, bundleIdentifier: app.bundleIdentifier, bundleURL: app.bundleURL) }
+        targetCaptureReason = "錄音開始時沒有原 App 的輸入位置"
+        guard let pid = targetPID, pid != ProcessInfo.processInfo.processIdentifier else {
+            appLog("Target captured: frontmost=\(frontmost?.bundleIdentifier ?? "unknown") pid=\(targetPID ?? 0) focus=false usable=false"); return
+        }
+        let focus = focusedElement(for: pid)
+        if focus.element == nil, preparedEditorPIDs.remove(pid) != nil, let app = frontmost {
+            // A renderer may restart without changing the editor's main PID.
+            // Reinitialize for later observations. Capture is diagnostic only;
+            // delivery always observes the current focus again.
+            prepareEditorAccessibility(pid: pid, bundleIdentifier: app.bundleIdentifier, bundleURL: app.bundleURL)
+        }
+        if let element = focus.element {
+            if let reason = inputTargetProblem(element) {
+                targetCaptureReason = reason
+            } else {
+                targetElement = element; targetCaptureReason = ""
+            }
+        }
+        appLog("Target captured: frontmost=\(frontmost?.bundleIdentifier ?? "unknown") pid=\(pid) focus=\(focus.element != nil) ax=\(focus.error.rawValue) source=\(focus.source) usable=\(targetElement != nil) reason=\(targetCaptureReason)")
+    }
+
+    /// Observe the current destination only; the start-of-recording target is diagnostic.
+    func currentDeliveryFocus() -> DeliveryFocus {
+        let app = NSWorkspace.shared.frontmostApplication
+        guard let app = app else {
+            return DeliveryFocus(bundleIdentifier: nil, pid: nil, axError: AXError.noValue.rawValue,
+                                 focusAvailable: false, problem: "無法取得目前焦點",
+                                 opaqueEditor: false, webShell: false)
+        }
+        let opaque = EditorAccessibilityPolicy.axOpaqueEditor(bundleIdentifier: app.bundleIdentifier, bundleURL: app.bundleURL)
+        prepareEditorAccessibility(pid: app.processIdentifier, bundleIdentifier: app.bundleIdentifier, bundleURL: app.bundleURL)
+        let focus = focusedElement(for: app.processIdentifier)
+        guard let element = focus.element else {
+            // No focused element is not a confirmed text field. Electron and
+            // browser composers often look like this; do not paste into them.
+            return DeliveryFocus(bundleIdentifier: app.bundleIdentifier, pid: app.processIdentifier,
+                                 axError: focus.error.rawValue, focusAvailable: false,
+                                 problem: "無法確認目前輸入位置", opaqueEditor: opaque, webShell: false)
+        }
+        let inspected = inspectFocusedElement(element)
+        let webShell = opaque && inspected.problem != nil && InputTargetPolicy.isWebShell(inspected.role)
+        return DeliveryFocus(bundleIdentifier: app.bundleIdentifier, pid: app.processIdentifier,
+                             axError: focus.error.rawValue, focusAvailable: true,
+                             problem: inspected.problem, opaqueEditor: opaque, webShell: webShell)
+    }
+
+    func startRecording() {
+        guard !isRecording && !isTranscribing else { return }
+        guard AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else {
+            self.showHUD("請先允許麥克風權限", autoHideAfter: 2); return
+        }
+        guard backendReady else {
+            ensureServerRunning()
+            self.showHUD("引擎尚未就緒，請稍後再試", autoHideAfter: 2); return
+        }
+        fallbackWindow?.close()
+        gate.cancel()
+        pendingPasteRequest = nil
+        captureTarget()
+        do {
+            audioFileURL = try WAVRecordingStore(directory: ProjectPaths.voiceSamples).reserve()
+        } catch {
+            appLog("Recording file creation failed: \(error.localizedDescription)")
+            showFailure("無法儲存聲音樣本，未開始錄音"); return
+        }
+        do {
+            // Capture the high-resolution sample first. The server resamples only its
+            // in-memory ASR input, leaving this archived WAV untouched.
+            var preparationError: Error?
+            for (rate, bits) in [(48000.0, 24), (48000.0, 16), (44100.0, 24), (44100.0, 16)] {
+                do {
+                    let recorder = try AVAudioRecorder(url: audioFileURL, settings: [
+                        AVFormatIDKey: Int(kAudioFormatLinearPCM), AVSampleRateKey: rate,
+                        AVNumberOfChannelsKey: 1, AVLinearPCMBitDepthKey: bits,
+                        AVLinearPCMIsFloatKey: false, AVLinearPCMIsBigEndianKey: false
+                    ])
+                    recorder.isMeteringEnabled = true
+                    guard recorder.prepareToRecord() else {
+                        recorder.stop()
+                        throw NSError(domain: "WhisperTyper", code: 2, userInfo: [NSLocalizedDescriptionKey: "錄音格式不支援"])
+                    }
+                    audioRecorder = recorder
+                    appLog("Recording format selected: rate=\(Int(rate)) bits=\(bits) channels=1 PCM")
+                    break
+                } catch { preparationError = error }
+            }
+            guard audioRecorder != nil else {
+                throw preparationError ?? NSError(domain: "WhisperTyper", code: 2)
+            }
+            guard audioRecorder?.record() == true else {
+                throw NSError(domain: "WhisperTyper", code: 1, userInfo: [NSLocalizedDescriptionKey: "無法開始錄音"])
+            }
+        } catch {
+            audioRecorder?.stop(); audioRecorder = nil
+            // Remove only an empty reservation when recording never started.
+            if (try? FileManager.default.attributesOfItem(atPath: audioFileURL.path)[.size] as? NSNumber)?.intValue == 0 {
+                try? FileManager.default.removeItem(at: audioFileURL)
+            }
+            updateStatus(icon: "⚠️", text: "麥克風啟動失敗")
+            self.showHUD("錄音失敗，請檢查麥克風", autoHideAfter: 2); return
+        }
+        isRecording = true
+        isToggleMode = false
+        recordingStartedAt = Date()
+        NSSound(named: "Tink")?.play()
+        updateStatus(icon: "🔴", text: "錄音中 · " + (activationMode == .toggle ? "再按 \(shortcut.display) 送出" : "放開 \(shortcut.display) 送出") + "／Esc 取消")
+        meterTimer?.invalidate()
+        meterTimer = Timer.scheduledTimer(withTimeInterval: 0.15, repeats: true) { [weak self] _ in
+            guard let self = self, self.isRecording else { return }
+            self.audioRecorder?.updateMeters()
+            let elapsed = Int(Date().timeIntervalSince(self.recordingStartedAt ?? Date()))
+            let power = self.audioRecorder?.averagePower(forChannel: 0) ?? -60
+            let level = max(0, min(6, Int((power + 55) / 8)))
+            let meter = String(repeating: "▰", count: level) + String(repeating: "▱", count: 6 - level)
+            self.showHUD(String(format: "🔴 %02d:%02d  %@  Esc 取消", elapsed / 60, elapsed % 60, meter))
+            if elapsed >= 300 { self.stopRecordingAndTranscribe() }
+        }
+        self.showHUD(activationMode == .toggle ? "🔴 正在錄音 · 再按 \(shortcut.display) 送出" : "🔴 正在錄音 · 放開 \(shortcut.display) 送出")
+    }
+
+    @discardableResult
+    func finishAudioRecording() -> TimeInterval {
+        guard let recorder = audioRecorder else { return 0 }
+        let duration = recorder.currentTime
+        recorder.stop(); audioRecorder = nil
+        appLog("Recording saved: file=\(audioFileURL.lastPathComponent) duration=\(String(format: "%.2f", duration))s")
+        if let file = try? AVAudioFile(forReading: audioFileURL) {
+            let format = file.fileFormat.streamDescription.pointee
+            appLog("Saved WAV format: rate=\(Int(format.mSampleRate)) bits=\(format.mBitsPerChannel) channels=\(format.mChannelsPerFrame) frames=\(file.length)")
+        }
+        return duration
+    }
+
+    func stopRecordingAndTranscribe() {
+        guard isRecording else { return }
+        isRecording = false; isToggleMode = false
+        meterTimer?.invalidate(); meterTimer = nil
+        let duration = finishAudioRecording()
+        if duration < 0.25 {
+            ProjectPaths.removeTemporaryRecording(audioFileURL)
+            updateStatus(icon: "🎙️", text: "錄音過短，已取消")
+            self.showHUD("錄音過短，已取消", autoHideAfter: 1); return
+        }
+        if let previous = lastRecordingURL, previous != audioFileURL { ProjectPaths.removeTemporaryRecording(previous) }
+        lastRecordingURL = audioFileURL
+        lastRecordingTarget = (targetPID, targetElement, targetCaptureReason)
+        NSSound(named: "Pop")?.play()
+        performTranscription()
+    }
+
+    @objc func toggleRecordingFromMenu() {
+        if isRecording { stopRecordingAndTranscribe() }
+        else { startRecording(); isToggleMode = isRecording }
+    }
+
+    @objc func cancelCurrent() {
+        guard isRecording || isTranscribing || pendingPasteRequest != nil else { return }
+        let wasRecording = isRecording
+        if let id = gate.active { cancelBackend(id) }
+        gate.cancel(); pendingPasteRequest = nil; transcriptionTask?.cancel(); transcriptionTask = nil
+        finishAudioRecording()
+        meterTimer?.invalidate(); meterTimer = nil
+        isRecording = false; isTranscribing = false; isToggleMode = false; keyState.reset()
+        if wasRecording { ProjectPaths.removeTemporaryRecording(audioFileURL) }
+        updateStatus(icon: "🎙️", text: "本次輸入已取消")
+        self.showHUD("已取消，不會貼出文字", autoHideAfter: 1.5)
+    }
+
+    func cancelBackend(_ id: UUID) {
+        var request = URLRequest(url: serverURL.deletingLastPathComponent().appendingPathComponent("cancel"))
+        request.httpMethod = "POST"; request.timeoutInterval = 3
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try? JSONSerialization.data(withJSONObject: ["request_id": id.uuidString])
+        networkSession.dataTask(with: request).resume()
+    }
+
+    func performTranscription() {
+        guard !isRecording && !isTranscribing, let recording = lastRecordingURL else { return }
+        if let target = lastRecordingTarget {
+            targetPID = target.pid; targetElement = target.element; targetCaptureReason = target.reason
+        }
+        let id = gate.begin()
+        let requestedMode = currentMode
+        appLog("Transcription started: request=\(id) mode=\(requestedMode)")
+        isTranscribing = true
+        updateStatus(icon: "⚡", text: "辨識／整理中 · Esc 取消")
+        self.showHUD("⚡ 正在辨識／整理 · Esc 取消")
+        var request = URLRequest(url: serverURL)
+        request.httpMethod = "POST"; request.timeoutInterval = 120
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try? JSONSerialization.data(withJSONObject: [
+            "wav_path": recording.path, "language": "zh", "mode": requestedMode,
+            "request_id": id.uuidString, "vocabulary": vocabulary
+        ])
+        transcriptionTask = networkSession.dataTask(with: request) { [weak self] data, response, error in
+            DispatchQueue.main.async {
+                guard let self = self, self.gate.accept(id) else { return }
+                self.transcriptionTask = nil; self.isTranscribing = false
+                guard error == nil, let data = data,
+                      let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                    self.showFailure("連線失敗或逾時，錄音已保留可重試"); return
+                }
+                guard (response as? HTTPURLResponse)?.statusCode == 200, json["success"] as? Bool == true else {
+                    self.showFailure(json["error"] as? String ?? "辨識失敗，錄音可重試"); return
+                }
+                let text = json["text"] as? String ?? ""
+                guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                    self.showFailure("未偵測到可辨識語音"); return
+                }
+                self.latestText = text
+                self.latestRawText = json["raw_text"] as? String ?? text
+                self.latestRequestID = id
+                let latency = json["latency"] as? Double ?? 0
+                let warning = json["refinement_warning"] as? String
+                let asrEngine = json["asr_engine"] as? String ?? ""
+                let asrLabel = asrEngine.hasPrefix("groq") ? "Groq" : (asrEngine == "local(fallback)" ? "本機（Groq 未回應）" : (asrEngine == "local" ? "本機" : ""))
+                let polishEngine = json["polish_engine"] as? String ?? "none"
+                let polishLabel = polishEngine.hasPrefix("groq") ? "Groq Qwen" : (polishEngine == "deepseek" ? "DeepSeek" : (polishEngine == "rules" ? "規則" : ""))
+                let engines = (asrLabel.isEmpty ? "" : "辨識 \(asrLabel) · ") + (polishLabel.isEmpty ? "" : "整理 \(polishLabel) · ")
+                self.latestDetail = engines + String(format: "%.2f 秒。", latency) + (warning ?? "原文與結果均已保留。")
+                appLog("Engines: asr=\(asrEngine) polish=\(polishEngine) latency=\(latency)")
+                appLog("Transcription accepted: request=\(id) mode=\(requestedMode) autoPaste=\(self.autoPaste)")
+                if self.autoPaste {
+                    self.deliver(text, requestID: id)
+                } else {
+                    self.showDeliveryFallback(text, requestID: id, reason: "自動輸入已關閉")
+                }
+            }
+        }
+        transcriptionTask?.resume()
+    }
+
+    func showFailure(_ message: String) {
+        updateStatus(icon: "⚠️", text: message)
+        self.showHUD("⚠️ " + String(message.prefix(28)), autoHideAfter: 3)
+    }
+
+    // MARK: - Results, vocabulary and recovery
+    @objc func retryLastRecording() {
+        guard !isRecording && !isTranscribing else { return }
+        guard let url = lastRecordingURL, FileManager.default.fileExists(atPath: url.path) else {
+            showFailure("沒有可重試的錄音"); return
+        }
+        // Keep recording diagnostics; delivery observes the current focus independently.
+        performTranscription()
+    }
+
+    @objc func showLatestResult() {
+        guard !latestText.isEmpty else { showFailure("尚無辨識結果，可先按 \(shortcut.display) 錄音"); return }
+        resultWindow.display(raw: latestRawText, result: latestText, detail: latestDetail)
+    }
+
+    @objc func toggleAutoPaste() {
+        let previous = autoPaste
+        autoPaste.toggle()
+        appLog("Auto paste toggled: \(previous ? "on" : "off")→\(autoPaste ? "on" : "off")")
+        autoPasteItem.state = autoPaste ? .on : .off
+        preferences.set(autoPaste, forKey: "autoPaste")
+    }
+
+    @objc func editVocabulary() {
+        let alert = NSAlert()
+        alert.messageText = "自訂詞彙"
+        alert.informativeText = "輸入人名或專有名詞，以逗號分隔（最多 100 個，每個 80 字）。這些詞排在詞彙檔（~/.config/whispertyper/vocabulary.txt）之前：最前面約 16 個詞當辨識提示，全部交給 AI 整理參考。結果仍需核對。"
+        let field = NSTextField(string: vocabulary.joined(separator: "、"))
+        field.frame = NSRect(x: 0, y: 0, width: 470, height: 55)
+        alert.accessoryView = field
+        alert.addButton(withTitle: "儲存"); alert.addButton(withTitle: "取消")
+        NSApp.activate(ignoringOtherApps: true)
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        vocabulary = Array(field.stringValue.components(separatedBy: CharacterSet(charactersIn: ",，、\n")).map { String($0.trimmingCharacters(in: .whitespacesAndNewlines).prefix(80)) }.filter { !$0.isEmpty }.prefix(100))
+        UserDefaults.standard.set(vocabulary, forKey: "vocabulary")
+    }
+
+    @objc func clearRecentData() {
+        guard !isRecording && !isTranscribing else { return }
+        if let url = lastRecordingURL { ProjectPaths.removeTemporaryRecording(url) }
+        lastRecordingURL = nil; lastRecordingTarget = nil; latestText = ""; latestRawText = ""; latestDetail = ""; latestRequestID = nil
+        targetPID = nil; targetElement = nil; gate.cancel(); pendingPasteRequest = nil
+        resultWindow.close()
+        fallbackWindow?.clear()
+        updateStatus(icon: "🎙️", text: "最近結果與暫存錄音已清除")
+    }
+
+    func setClipboardText(_ text: String) -> Bool {
+        deliveryPasteboard.setString(text, forType: .string)
+    }
+
+    @discardableResult
+    func copyText(_ text: String) -> Bool {
+        clipboardRestore?(); clipboardRestore = nil
+        let pb = deliveryPasteboard
+        // clearContents() empties the pasteboard before the new text is written.
+        // A shortcut already posted would then race that gap, so an unchanged
+        // result is left in place.
+        if pb.string(forType: .string) == text {
+            self.showHUD("已複製，可直接按 ⌘V 貼上", autoHideAfter: 2)
+            return true
+        }
+        let saved = (pb.pasteboardItems ?? []).map { item -> NSPasteboardItem in
+            let copy = NSPasteboardItem()
+            for type in item.types { if let data = item.data(forType: type) { copy.setData(data, forType: type) } }
+            return copy
+        }
+        pb.clearContents()
+        let copied = setClipboardText(text)
+        if !copied {
+            pb.clearContents()
+            if !saved.isEmpty { pb.writeObjects(saved) }
+        }
+        self.showHUD(copied ? "已複製，可直接按 ⌘V 貼上" : "未能複製，請在文字視窗重試", autoHideAfter: 2)
+        return copied
+    }
+
+    func presentDeliveryFallback(text: String, reason: String, copied: Bool) {
+        if fallbackWindow == nil {
+            fallbackWindow = FallbackResultWindowController()
+            fallbackWindow?.onCopy = { [weak self] text in self?.copyText(text) ?? false }
+        }
+        fallbackWindow?.display(text: text, reason: reason, copied: copied)
+    }
+
+    func showDeliveryFallback(_ text: String, requestID: UUID, reason: String, pasteDispatched: Bool = false, focus: DeliveryFocus? = nil) {
+        guard gate.canDeliver(requestID) else { return }
+        if pendingPasteRequest == requestID { pendingPasteRequest = nil }
+        let copied = copyText(text)
+        latestDetail += (pasteDispatched ? " 已送出貼上，但無法確認輸入欄位：" : " 自動輸入未送出：") + "\(reason)。" + (copied ? "已複製到剪貼簿。" : "未能複製。")
+        updateStatus(icon: "📄", text: copied ? "已複製到剪貼簿 · 可直接貼上" : "辨識文字已顯示 · 請按複製重試")
+        presentDeliveryFallback(text: text, reason: reason, copied: copied)
+        appLog("Delivery fallback: request=\(requestID) \((focus ?? currentDeliveryFocus()).logIdentity) dispatched=\(pasteDispatched) fallback=true copied=\(copied) reason=\(reason)")
+    }
+
+    func pasteManually(_ text: String) {
+        guard !isRecording && !isTranscribing, let id = latestRequestID else {
+            showFailure("沒有可貼上的結果，請使用複製"); return
+        }
+        resultWindow.window?.orderOut(nil)
+        NSApp.hide(nil)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
+            self?.deliver(text, requestID: id)
+        }
+    }
+
+    /// Handles a committed or secure IMK outcome. Returns false when the caller must keep falling back.
+    private func finishIMKDelivery(_ outcome: IMKCommitResult, text: String, requestID: UUID) -> Bool {
+        if outcome == .committed {
+            if pendingPasteRequest == requestID { pendingPasteRequest = nil }
+            appLog("IMK delivery committed: request=\(requestID)")
+            updateStatus(icon: "🎙️", text: "已由系統輸入法送出 · 最近結果可找回")
+            showHUD("✓ 已送出文字", autoHideAfter: 1.3)
+            return true
+        }
+        if outcome == .secure {
+            if pendingPasteRequest == requestID { pendingPasteRequest = nil }
+            let front = NSWorkspace.shared.frontmostApplication
+            let secureFocus = DeliveryFocus(
+                bundleIdentifier: front?.bundleIdentifier,
+                pid: front?.processIdentifier,
+                axError: 0,
+                focusAvailable: true,
+                problem: InputTargetPolicy.secureReason,
+                opaqueEditor: false,
+                webShell: false
+            )
+            showDeliveryFallback(text, requestID: requestID, reason: InputTargetPolicy.secureReason, focus: secureFocus)
+            return true
+        }
+        return false
+    }
+
+    // MARK: - Current-focus delivery (clipboard keeps the result; restore only when a request is cancelled before paste)
+    func deliver(_ text: String, requestID: UUID) {
+        guard gate.canDeliver(requestID) else { return }
+        pendingPasteRequest = requestID
+        clipboardRestore?(); clipboardRestore = nil
+
+        let bundle = frontmostBundleIdentifier()
+        let route = DeliveryRoute.firstChoice(bundleIdentifier: bundle)
+        appLog("Delivery route=\(route == .pasteFirst ? "pasteFirst" : "imkFirst") bundle=\(bundle ?? "unknown")")
+        if route == .imkFirst {
+            let imkOutcome = attemptIMKDelivery(text)
+            guard gate.canDeliver(requestID) else {
+                if pendingPasteRequest == requestID { pendingPasteRequest = nil }
+                return
+            }
+            if finishIMKDelivery(imkOutcome, text: text, requestID: requestID) { return }
+            appLog("IMK delivery outcome=\(imkOutcome.rawValue): request=\(requestID), falling back to AX+paste")
+        }
+
+        let pb = deliveryPasteboard
+        let saved = (pb.pasteboardItems ?? []).map { item -> NSPasteboardItem in
+            let copy = NSPasteboardItem()
+            for type in item.types { if let data = item.data(forType: type) { copy.setData(data, forType: type) } }
+            return copy
+        }
+        pb.clearContents()
+        guard setClipboardText(text) else {
+            if !saved.isEmpty { pb.writeObjects(saved) }
+            showDeliveryFallback(text, requestID: requestID, reason: "無法準備貼上剪貼簿"); return
+        }
+        let changeCount = pb.changeCount
+        let restore: () -> Void = {
+            guard pb.changeCount == changeCount else { return }
+            pb.clearContents()
+            if !saved.isEmpty { pb.writeObjects(saved) }
+        }
+        clipboardRestore = restore
+        // Let the pasteboard publish before other apps read it. The destination
+        // is whatever has focus after this wait, not the app focused at start.
+        // After a shortcut is posted the pasteboard must stay untouched: a later
+        // clearContents() can win the race and the target pastes nothing.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { [weak self] in
+            guard let self = self else { restore(); return }
+            guard self.gate.canDeliver(requestID) else {
+                restore()
+                if self.pendingPasteRequest == requestID { self.pendingPasteRequest = nil }
+                return
+            }
+            let focus = self.currentDeliveryFocus()
+            if self.pendingPasteRequest == requestID { self.pendingPasteRequest = nil }
+            switch DeliveryPolicy.action(for: focus) {
+            case .fallback:
+                self.clipboardRestore = nil
+                if route == .pasteFirst {
+                    // Paste-first app but the field is not verifiable: give the clipboard back and let IMK try.
+                    restore()
+                    let imkOutcome = self.attemptIMKDelivery(text)
+                    guard self.gate.canDeliver(requestID) else { return }
+                    if self.finishIMKDelivery(imkOutcome, text: text, requestID: requestID) { return }
+                    appLog("IMK delivery outcome=\(imkOutcome.rawValue) after paste-first fallback: request=\(requestID)")
+                }
+                self.showDeliveryFallback(text, requestID: requestID, reason: focus.problem ?? "無法確認可編輯欄位", focus: focus)
+            case .pasteVerified:
+                guard self.postPasteShortcut() else {
+                    self.clipboardRestore = nil
+                    self.showDeliveryFallback(text, requestID: requestID, reason: "無法送出貼上按鍵", focus: focus)
+                    return
+                }
+                // Keep the result. Do not restore the previous clipboard and do not
+                // clear it to "confirm" the copy; either one races the shortcut.
+                self.clipboardRestore = nil
+                appLog("Paste shortcut dispatched: request=\(requestID) \(focus.logIdentity) dispatched=true fallback=false verified=true")
+                self.updateStatus(icon: "🎙️", text: "已送出貼上 · 最近結果可找回")
+                self.showHUD("已送出貼上，最近結果可找回", autoHideAfter: 1.5)
+            }
+        }
+    }
+
+    @objc func testTranscription() {
+        checkServerHealth { [weak self] ready in
+            DispatchQueue.main.async {
+                self?.updateStatus(icon: ready ? "🎙️" : "⏳", text: ready ? "引擎已就緒" : "引擎尚未就緒，請稍後再試")
+                self?.showHUD(ready ? "✓ 引擎已就緒" : "引擎尚未就緒", autoHideAfter: 2)
+            }
+        }
+    }
+
+    @objc func openAccessibilitySettings() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+    
+    @objc func quitApp() {
+        isTerminating = true
+        if let proc = serverProcess, proc.isRunning {
+            proc.terminationHandler = nil
+            proc.terminate()
+        }
+        NSApplication.shared.terminate(nil)
+    }
+    
+    // MARK: - Configurable keyboard input
+    func setupGlobalNSEventMonitor() {
+        let types: NSEvent.EventTypeMask = [.keyDown, .keyUp, .flagsChanged]
+        if globalMonitor == nil {
+            globalMonitor = NSEvent.addGlobalMonitorForEvents(matching: types) { [weak self] event in
+                guard let self = self, self.eventTap == nil, let cgEvent = event.cgEvent else { return }
+                _ = self.handleKeyEvent(type: cgEvent.type, event: cgEvent)
+            }
+        }
+        if localMonitor == nil {
+            localMonitor = NSEvent.addLocalMonitorForEvents(matching: types) { [weak self] event in
+                guard let self = self, self.eventTap == nil, let cgEvent = event.cgEvent else { return event }
+                return self.handleKeyEvent(type: cgEvent.type, event: cgEvent) ? nil : event
+            }
+        }
+    }
+
+    func setupEventTap() {
+        guard eventTap == nil else { return }
+        let eventMask = (1 << CGEventType.keyDown.rawValue) | (1 << CGEventType.keyUp.rawValue) | (1 << CGEventType.flagsChanged.rawValue)
+        let pointer = Unmanaged.passUnretained(self).toOpaque()
+        guard let tap = CGEvent.tapCreate(tap:.cghidEventTap,place:.headInsertEventTap,options:.defaultTap,eventsOfInterest:CGEventMask(eventMask),callback: { _, type, event, refcon in
+            guard let refcon = refcon else { return Unmanaged.passUnretained(event) }
+            let app = Unmanaged<AppDelegate>.fromOpaque(refcon).takeUnretainedValue()
+            if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+                if let tap = app.eventTap { CGEvent.tapEnable(tap:tap,enable:true) }
+                DispatchQueue.main.async {
+                    app.keyState.reset()
+                    app.hardwareKeyDown = false
+                    if app.activationMode == .hold && app.isRecording { app.cancelCurrent() }
+                }
+                return Unmanaged.passUnretained(event)
+            }
+            return app.handleKeyEvent(type:type,event:event) ? nil : Unmanaged.passUnretained(event)
+        },userInfo:pointer) else {
+            appLog("Keyboard event tap unavailable; checking permissions")
+            return
+        }
+        eventTap = tap
+        let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault,tap,0)
+        runLoopSource = source
+        CFRunLoopAddSource(CFRunLoopGetCurrent(),source,.commonModes)
+        CGEvent.tapEnable(tap:tap,enable:true)
+        appLog("Configured keyboard event tap active")
+        self.showHUD("快捷鍵已啟用：\(shortcut.display)",autoHideAfter:2)
+    }
+
+    func handleKeyEvent(type:CGEventType,event:CGEvent) -> Bool {
+        guard event.getIntegerValueField(.eventSourceUserData) != Self.pasteEventTag else { return false }
+        guard settingsWindow?.isCapturing != true else { return false }
+        let code = UInt16(event.getIntegerValueField(.keyboardEventKeycode))
+        let flags = event.flags.rawValue
+        if code == 53 && type == .keyDown && (isRecording || isTranscribing || pendingPasteRequest != nil) {
+            DispatchQueue.main.async { [weak self] in self?.cancelCurrent() }
+            return true
+        }
+        guard code == shortcut.keyCode else { return false }
+        if shortcut.isModifierOnly {
+            guard type == .flagsChanged else { return false }
+            let down = shortcut.isPhysicallyDown(flags:flags)
+            if down && !shortcut.matchesPress(keyCode:code,flags:flags) { return false }
+            guard down != hardwareKeyDown else { return false }
+            hardwareKeyDown = down
+            queueHotkey(down:down,repeated:false)
+            // Preserve modifier state for the OS and other applications.
+            return false
+        }
+        guard type == .keyDown || type == .keyUp else { return false }
+        if type == .keyDown {
+            if hardwareKeyDown { return true }
+            guard shortcut.matchesPress(keyCode:code,flags:flags) else { return false }
+            hardwareKeyDown = true
+        } else {
+            guard hardwareKeyDown else { return false }
+            hardwareKeyDown = false
+        }
+        queueHotkey(down:type == .keyDown,repeated:event.getIntegerValueField(.keyboardEventAutorepeat) != 0)
+        return true
+    }
+
+    func queueHotkey(down:Bool,repeated:Bool) {
+        let binding = shortcut
+        DispatchQueue.main.async { [weak self] in
+            guard let self = self, self.shortcut == binding, self.settingsWindow?.isCapturing != true else { return }
+            let action = self.keyState.handle(down:down,repeated:repeated,recording:self.isRecording,busy:self.isTranscribing || self.pendingPasteRequest != nil,mode:self.activationMode)
+            if action == .start { self.startRecording() }
+            else if action == .stop { self.stopRecordingAndTranscribe() }
+        }
+    }
+}
+
+// AppKit routes standard text-editing shortcuts through the main menu even
+// for an accessory/menu-bar app. Without it, result fields can accept typing
+// while Command+A/V/Z silently do nothing.
+func installApplicationMenu() {
+    let menu = NSMenu()
+    let application = NSMenuItem()
+    let applicationMenu = NSMenu(title: "WhisperTyper")
+    applicationMenu.addItem(withTitle: "結束 WhisperTyper", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+    application.submenu = applicationMenu
+    menu.addItem(application)
+    let edit = NSMenuItem(title: "編輯", action: nil, keyEquivalent: "")
+    let editMenu = NSMenu(title: "編輯")
+    editMenu.addItem(withTitle: "復原", action: Selector(("undo:")), keyEquivalent: "z")
+    let redo = editMenu.addItem(withTitle: "重做", action: Selector(("redo:")), keyEquivalent: "z")
+    redo.keyEquivalentModifierMask = [.command, .shift]
+    editMenu.addItem(.separator())
+    editMenu.addItem(withTitle: "剪下", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+    editMenu.addItem(withTitle: "複製", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+    editMenu.addItem(withTitle: "貼上", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+    editMenu.addItem(withTitle: "全選", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+    edit.submenu = editMenu
+    menu.addItem(edit)
+    NSApp.mainMenu = menu
+}
+
+// Entry Point
+#if HOTKEY_ADAPTER_TEST
+runHotkeyAdapterTests()
+#elseif PIPELINE_TEST
+runPipelineTests()
+#else
+let app = NSApplication.shared
+installApplicationMenu()
+let delegate = AppDelegate()
+app.delegate = delegate
+app.run()
+
+#endif

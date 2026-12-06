@@ -1,0 +1,8 @@
+faster-whisper
+opencc
+sounddevice
+numpy
+pystray
+pillow
+keyring
+comtypes

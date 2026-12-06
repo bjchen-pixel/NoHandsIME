@@ -1,0 +1,11 @@
+[Unit]
+Description=WhisperTyper: record logs around a gnome-shell crash
+# 掛 default.target 而不是 graphical-session.target：桌面閃退時它不能跟著停。
+
+[Service]
+ExecStart=%h/.local/share/voicetyper/crash-watch.sh
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target

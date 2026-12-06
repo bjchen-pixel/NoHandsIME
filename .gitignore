@@ -1,0 +1,56 @@
+# Secrets — never commit
+*.key
+.env
+.env.*
+*.pem
+*.p12
+credentials*
+secrets*
+
+# Local / backups / build artifacts
+.backups/
+build/
+*.app
+*.dmg
+*.pkg
+*.exe
+*.msi
+dist/
+.DS_Store
+**/.DS_Store
+
+# Python
+venv/
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# Models, recordings, large binaries
+models/
+recordings/
+*.wav
+*.mp3
+*.flac
+*.pt
+*.bin
+*.gguf
+*.safetensors
+*.mlx
+
+# Editor / IDE
+.idea/
+.vscode/
+*.swp
+*~
+
+# Logs and local audit dumps (keep markdown reports)
+*.log
+docs/**/*.log
+docs/**/*.wav
+docs/**/*.sample.txt
+
+# Personal vocabulary lists (installed to ~/.config/voicetyper/vocabulary.txt)
+語音輸入詞彙表*.txt
+vocabulary.txt

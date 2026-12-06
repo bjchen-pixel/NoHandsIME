@@ -1,0 +1,7 @@
+{
+  "uuid": "whispertyper-focus@whispertyper.local",
+  "name": "WhisperTyper Focus",
+  "description": "Answers which window holds keyboard focus over D-Bus (pid and WM class only, no titles) so WhisperTyper pastes into the real target.",
+  "shell-version": ["46", "47", "48"],
+  "version": 1
+}
