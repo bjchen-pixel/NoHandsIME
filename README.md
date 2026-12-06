@@ -9,7 +9,7 @@ Chrome、VS Code、Electron 程式都打得進去，不改你的剪貼簿，不�
 macOS ✅ · Linux（GNOME / IBus）✅ · Windows 基礎可用 · 免費 Groq API · 可完全離線 · GPL-3.0  
 *Powered by OpenAI Whisper & Groq（非官方專案）*
 
-📖 **[開啟圖文使用說明書 PDF（不寫程式也能跟著 AI 助理安裝）](docs/manual/WhisperTyper-使用說明書.pdf)**
+📖 **[開啟圖文使用說明書（不寫程式也能跟著 AI 助理安裝）](https://bjchen-pixel.github.io/WhisperTyper-Public/)** · [PDF 版](docs/manual/WhisperTyper-使用說明書.pdf)
 
 ---
 
@@ -54,7 +54,7 @@ macOS ✅ · Linux（GNOME / IBus）✅ · Windows 基礎可用 · 免費 Groq A
 
 ## 快速開始與文件導覽
 
-- **一般使用者安裝教學**：請直接閱讀 **[圖文使用說明書 PDF](docs/manual/WhisperTyper-使用說明書.pdf)**（內附可直接複製貼給 AI 助理的安裝指令）。
+- **一般使用者安裝教學**：請直接閱讀 **[圖文使用說明書](https://bjchen-pixel.github.io/WhisperTyper-Public/)**（[PDF 版](docs/manual/WhisperTyper-使用說明書.pdf)）（內附可直接複製貼給 AI 助理的安裝指令）。
 - **開發者與架構文件**：
   - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)：專案目錄、共用模組與三平台程式架構
   - [docs/PLATFORMS.md](docs/PLATFORMS.md)：Linux `IBus` 與 macOS `Input Method Kit` 系統輸入法送字設計對照
