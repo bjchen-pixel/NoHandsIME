@@ -73,6 +73,12 @@ macOS ✅ · Linux（GNOME / IBus）✅ · Windows 基礎可用 · 免費 Groq A
 
 ---
 
+## 致謝
+
+本專案站在許多開源專案的肩膀上：語音辨識用 OpenAI 的 [Whisper](https://github.com/openai/whisper) 模型（雲端經 [Groq](https://groq.com/)，本機用 [mlx-whisper](https://github.com/ml-explore/mlx-examples)／[faster-whisper](https://github.com/SYSTRAN/faster-whisper)），潤飾用 Qwen，人聲偵測用 [Silero VAD](https://github.com/snakers4/silero-vad)，繁簡轉換用 [OpenCC](https://github.com/BYVoid/OpenCC)。送字做法參考了 [openless](https://github.com/Open-Less/openless)、[voice-input](https://github.com/wenck/voice-input)、[openVoiceInput_linux](https://github.com/SidUParis/openVoiceInput_linux) 的公開設計（未複製程式碼）。完整清單與各自授權見 **[CREDITS.md](CREDITS.md)**。本專案與 OpenAI、Groq 等公司無隸屬關係。
+
+---
+
 ## 關於作者與授權
 
 - **作者**：BJ Chen
