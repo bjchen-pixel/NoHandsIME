@@ -61,3 +61,4 @@ vocabulary.txt
 
 # Private evaluation data (your own dictations); never commit
 eval/data/
+eval/cache/

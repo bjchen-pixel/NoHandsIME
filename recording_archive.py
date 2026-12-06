@@ -3,9 +3,14 @@ import json
 import os
 import re
 import shutil
+import tempfile
 from datetime import datetime
 
 _PATTERN = re.compile(r"^WhisperTyper_(\d{6})\.(wav|json)$")
+
+
+def _now_iso():
+    return datetime.now().astimezone().isoformat(timespec="seconds")
 
 
 class RecordingArchive:
@@ -48,7 +53,7 @@ class RecordingArchive:
             shutil.copyfileobj(src, out)
         jpath = os.path.join(self.directory, "WhisperTyper_%06d.json" % n)
         record = dict(meta)
-        record["saved_at"] = datetime.now().astimezone().isoformat(timespec="seconds")
+        record["saved_at"] = _now_iso()
         record["source"] = str(wav_path)
         payload = json.dumps(record, ensure_ascii=False)
         fd = os.open(jpath, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
@@ -71,6 +76,40 @@ class RecordingArchive:
         for num in sorted(by_num)[:-self.keep]:
             for name in by_num[num]:
                 os.remove(os.path.join(self.directory, name))
+
+
+_WAV_PATTERN = re.compile(r"^WhisperTyper_(\d{6})\.wav$")
+
+
+def write_sidecar(wav_path, meta, log=None):
+    """Write WhisperTyper_NNNNNN.json next to an archive-named WAV. Never raises."""
+    m = _WAV_PATTERN.match(os.path.basename(str(wav_path)))
+    if not m:
+        return None
+    log = log or (lambda msg: None)
+    directory = os.path.dirname(str(wav_path))
+    jpath = os.path.join(directory, "WhisperTyper_%s.json" % m.group(1))
+    try:
+        record = dict(meta)
+        record["saved_at"] = _now_iso()
+        record["source"] = str(wav_path)
+        payload = json.dumps(record, ensure_ascii=False)
+        fd, tmp = tempfile.mkstemp(prefix=".sidecar-", suffix=".tmp", dir=directory or ".")
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                f.write(payload)
+            os.chmod(tmp, 0o600)
+            os.replace(tmp, jpath)
+        except BaseException:
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+            raise
+        return jpath
+    except Exception as exc:
+        log("recording sidecar skipped: %s: %s" % (type(exc).__name__, exc))
+        return None
 
 
 def archive_settings(conf):

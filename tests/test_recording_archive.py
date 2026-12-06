@@ -8,11 +8,12 @@ import stat
 import sys
 import tempfile
 import unittest
+from datetime import datetime
 from unittest import mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from recording_archive import RecordingArchive, archive_settings
+from recording_archive import RecordingArchive, archive_settings, write_sidecar, _PATTERN
 
 
 class ArchiveTestCase(unittest.TestCase):
@@ -174,6 +175,111 @@ class SettingsTests(unittest.TestCase):
     def test_archive_keep_invalid_falls_back_to_200(self):
         for v in ("abc", "", "0", "-5", "1.5"):
             self.assertEqual(archive_settings({"archive_keep": v})[1], 200, v)
+
+
+class SidecarTests(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.dir = Path(self._tmp.name)
+        self.logs = []
+
+    def test_non_archive_names_write_nothing(self):
+        for name in ("temp.wav", "WhisperTyper_12345.wav", "WhisperTyper_1234567.wav",
+                     "WhisperTyper_000001.json", "xWhisperTyper_000001.wav",
+                     "WhisperTyper_000001.wav.tmp"):
+            self.assertIsNone(write_sidecar(self.dir / name, {"a": 1}), name)
+        self.assertEqual(os.listdir(self.dir), [])
+
+    def test_matching_name_writes_sidecar_with_meta_saved_at_and_source(self):
+        wav = self.dir / "WhisperTyper_000042.wav"
+        out = write_sidecar(wav, {"asr_text": "hi", "mode": "x"})
+        self.assertEqual(out, str(self.dir / "WhisperTyper_000042.json"))
+        data = json.loads(Path(out).read_text(encoding="utf-8"))
+        self.assertEqual(data["asr_text"], "hi")
+        self.assertEqual(data["mode"], "x")
+        self.assertEqual(data["source"], str(wav))
+        saved = datetime.fromisoformat(data["saved_at"])
+        self.assertIsNotNone(saved.utcoffset())
+        self.assertEqual(saved.microsecond, 0)
+        self.assertEqual(os.listdir(self.dir), ["WhisperTyper_000042.json"])
+
+    def test_chinese_stays_readable_in_file_bytes(self):
+        out = write_sidecar(self.dir / "WhisperTyper_000001.wav", {"final_text": "你好"})
+        self.assertIn("你好".encode("utf-8"), Path(out).read_bytes())
+
+    def test_sidecar_is_owner_only(self):
+        out = write_sidecar(self.dir / "WhisperTyper_000001.wav", {})
+        self.assertEqual(stat.S_IMODE(os.stat(out).st_mode), 0o600)
+
+    def test_retry_replaces_content_and_leaves_no_temp_file(self):
+        wav = self.dir / "WhisperTyper_000001.wav"
+        write_sidecar(wav, {"final_text": "old", "only_old": 1})
+        out = write_sidecar(wav, {"final_text": "new"})
+        data = json.loads(Path(out).read_text(encoding="utf-8"))
+        self.assertEqual(data["final_text"], "new")
+        self.assertNotIn("only_old", data)
+        self.assertEqual(os.listdir(self.dir), ["WhisperTyper_000001.json"])
+
+    def test_missing_directory_returns_none_logs_and_does_not_raise(self):
+        wav = self.dir / "nope" / "WhisperTyper_000001.wav"
+        self.assertIsNone(write_sidecar(wav, {}, log=self.logs.append))
+        self.assertEqual(len(self.logs), 1)
+        self.assertTrue(self.logs[0].startswith("recording sidecar skipped: "))
+        self.assertEqual(os.listdir(self.dir), [])
+
+    def test_failure_while_replacing_leaves_no_temp_file_and_keeps_old_sidecar(self):
+        wav = self.dir / "WhisperTyper_000001.wav"
+        old = write_sidecar(wav, {"final_text": "old"})
+        with mock.patch("os.replace", side_effect=OSError("boom")):
+            self.assertIsNone(write_sidecar(wav, {"final_text": "new"}, log=self.logs.append))
+        self.assertIn("OSError: boom", self.logs[0])
+        self.assertEqual(os.listdir(self.dir), ["WhisperTyper_000001.json"])
+        self.assertEqual(json.loads(Path(old).read_text(encoding="utf-8"))["final_text"], "old")
+
+    def test_failures_without_log_return_none_and_do_not_raise(self):
+        self.assertIsNone(write_sidecar(self.dir / "nope" / "WhisperTyper_000001.wav", {}))
+        self.assertIsNone(write_sidecar(self.dir / "WhisperTyper_000001.wav", {"x": object()}))
+        self.assertEqual(os.listdir(self.dir), [])
+
+    def _capture_replace(self, wav):
+        """Run write_sidecar with os.replace failing; return (tmp_path, dir listing then)."""
+        seen = {}
+        real_listdir = os.listdir
+
+        def fake_replace(src, dst):
+            seen["src"], seen["dst"] = src, dst
+            seen["listing"] = real_listdir(self.dir)
+            raise OSError("stop")
+        with mock.patch("os.replace", side_effect=fake_replace):
+            write_sidecar(wav, {})
+        return seen
+
+    def test_temp_file_is_in_same_directory_as_the_sidecar(self):
+        seen = self._capture_replace(self.dir / "WhisperTyper_000001.wav")
+        self.assertEqual(os.path.dirname(seen["src"]), os.path.dirname(seen["dst"]))
+        self.assertEqual(os.path.dirname(seen["dst"]), str(self.dir))
+
+    def test_temp_file_does_not_disturb_archive_numbering_or_pruning(self):
+        seen = self._capture_replace(self.dir / "WhisperTyper_000005.wav")
+        tmp_name = os.path.basename(seen["src"])
+        self.assertIn(tmp_name, seen["listing"])
+        self.assertIsNone(_PATTERN.match(tmp_name))
+        # re-create a leftover temp file and confirm the archive ignores it
+        (self.dir / tmp_name).write_bytes(b"x")
+        src = self.dir / "in.wav"
+        src.write_bytes(b"x")
+        arch = RecordingArchive(self.dir, keep=1)
+        out = arch.save(str(src), {})
+        self.assertEqual(Path(out).name, "WhisperTyper_000001.wav")
+        self.assertTrue((self.dir / tmp_name).exists())
+
+    def test_saved_at_is_local_time_with_seconds_precision(self):
+        out = write_sidecar(self.dir / "WhisperTyper_000001.wav", {})
+        stamp = json.loads(Path(out).read_text(encoding="utf-8"))["saved_at"]
+        self.assertRegex(stamp, r"T\d\d:\d\d:\d\d[+-]\d\d:\d\d$")
+        self.assertEqual(datetime.fromisoformat(stamp).utcoffset(),
+                         datetime.now().astimezone().utcoffset())
 
 
 if __name__ == "__main__":

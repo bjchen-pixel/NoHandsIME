@@ -15,6 +15,7 @@ import numpy as np
 from scipy.signal import resample_poly
 import cloud_asr
 import cloud_polish
+import recording_archive
 import vocabulary as vocab_module
 from text_processing import (clean_filler_words, filter_asr_result, normalize_text, deepseek_clean,
                              get_groq_key, asr_engine_setting, polish_engine_setting, deepseek_enabled)
@@ -296,6 +297,13 @@ class RequestHandler(BaseHTTPRequestHandler):
                 raise ValueError("語言格式不正確。")
             result = engine.transcribe_file(path, prompt=prompt, language=language, mode=mode, request_id=request_id, vocabulary=words)
             self._send_json({"success": True, **result})
+            if result.get("raw_text"):  # archive sidecar for scoring; written after the reply, never raises
+                recording_archive.write_sidecar(path, {
+                    "asr_engine": result.get("asr_engine"), "asr_text": result["raw_text"],
+                    "final_text": result["text"], "mode": result["mode"],
+                    "polish_engine": result.get("polish_engine"), "duration": result.get("duration"),
+                    "latency": result.get("latency"), "refinement_warning": result.get("refinement_warning"),
+                }, log=logger.info)
         except Cancelled:
             self._send_json({"success": False, "cancelled": True, "error": "本次輸入已取消。"}, 409)
         except (ValueError, FileNotFoundError, wave.Error) as error:
