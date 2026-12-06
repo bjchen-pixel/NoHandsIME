@@ -70,7 +70,7 @@ bash linux/install-ui.sh
 2. **Python 環境**（`--system-site-packages` 才能用系統的 GTK 與 IBus 綁定）
    ```bash
    python3 -m venv --system-site-packages ~/.local/share/voicetyper/venv
-   ~/.local/share/voicetyper/venv/bin/pip install faster-whisper opencc-python-reimplemented
+   ~/.local/share/voicetyper/venv/bin/pip install -r linux/requirements.txt
    ```
 3. **退路用的 ydotool 權限**（只有 IBus 走不通、退回貼上時才用到；設完重新開機）
    ```bash

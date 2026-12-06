@@ -4,6 +4,21 @@
 
 Swift UI（選單列 App）與此目錄；Python 辨識後端仍在專案根目錄（`whisper_server.py`、`text_processing.py`、`voice_activity.py`、`venv/`），因為執行時會以「找得到 `whisper_server.py` 的目錄」當作專案根目錄，且 LaunchAgent 指向根目錄的 `build/WhisperTyper.app`。
 
+## 全新安裝
+
+需求：Apple Silicon、macOS 14 以上、Xcode Command Line Tools（`xcode-select --install`）、Python 3.12 以上。
+
+在專案根目錄：
+
+```bash
+python3 -m venv venv
+venv/bin/pip install -r mac/requirements.txt
+./build.sh
+./start.sh
+```
+
+Groq 金鑰存進系統鑰匙圈（服務名稱 `GROQ_API_KEY`），或從選單列圖示的設定視窗輸入。接著照下方〈權限〉開啟麥克風與輔助使用。送字用的輸入法 `WhisperTyperIM` 由 `./build.sh` 安裝、App 啟動時自動註冊，不用手動加入。
+
 ## 編譯
 
 在專案根目錄：

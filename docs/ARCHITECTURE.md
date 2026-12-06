@@ -47,7 +47,7 @@
 | `whisper_server.py` | Mac | Mac 的 Python 辨識後端（本機 HTTP `127.0.0.1:50123`），由 Swift App 啟動 |
 | `build.sh`、`start.sh`、`stop.sh`、`start.command`、`WhisperTyper` | Mac | 編譯 App、啟動、停止、可雙擊的啟動檔 |
 
-**為什麼共用模組和 Mac 後端都在根目錄：** Mac App 以「找得到 `whisper_server.py` 的目錄」當專案根目錄，Windows 套件把根目錄加進 `sys.path`，Linux 安裝腳本從根目錄複製共用模組。要搬家必須三個平台一起改、各自測過，計畫見 REORG-PLAN.md 第四節。
+**為什麼共用模組和 Mac 後端都在根目錄：** Mac App 以「找得到 `whisper_server.py` 的目錄」當專案根目錄，Windows 套件把根目錄加進 `sys.path`，Linux 安裝腳本從根目錄複製共用模組。要搬家必須三個平台一起改、各自測過，所以目前維持在根目錄。
 
 本機產物（不進 git）：`build/`（Mac App）、`venv/`（Mac 的 Python 環境）、`__pycache__/`。
 

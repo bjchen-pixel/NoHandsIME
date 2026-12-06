@@ -1,0 +1,4 @@
+# Linux 版 venv 需要的套件（GTK 與 IBus 綁定來自系統套件，venv 要用 --system-site-packages 建立）。
+# 版本為實測可用的組合：Ubuntu 24.04 / Zorin OS 18、Python 3.12，2026-12-06。
+faster-whisper==1.2.1           # 斷網時的本機辨識退路
+opencc-python-reimplemented==0.1.7

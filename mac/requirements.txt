@@ -1,0 +1,9 @@
+# Mac 辨識後端（專案根目錄的 venv）需要的套件。
+# 版本為實測可用的組合：macOS / Apple Silicon、Python 3.14，2026-12-06。
+# 安裝：python3 -m venv venv && venv/bin/pip install -r mac/requirements.txt
+numpy==2.5.3
+scipy==1.18.1
+mlx-whisper==0.4.3              # 斷網時的本機辨識退路
+opencc-python-reimplemented==0.1.7
+torch==2.14.0                   # silero-vad 需要
+silero-vad==6.2.3               # 偵測有沒有人聲，過濾空白錄音
