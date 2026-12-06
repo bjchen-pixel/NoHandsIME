@@ -1,0 +1,32 @@
+name: tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  python:
+    # Pure-Python logic only. Swift (macOS) and live desktop tests need real hardware and are run locally.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: System packages (GObject introspection for Linux tests)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-venv python3-gi gir1.2-atspi-2.0
+
+      - name: Python environment
+        run: |
+          python3 -m venv --system-site-packages .venv
+          .venv/bin/pip install numpy scipy opencc-python-reimplemented==0.1.7
+
+      - name: Shared modules
+        run: .venv/bin/python -m unittest discover -s tests -p "test_*.py"
+
+      - name: Linux
+        run: .venv/bin/python -m unittest discover -s linux/tests
+
+      - name: Windows (platform-independent policy)
+        working-directory: windows
+        run: ../.venv/bin/python -m unittest discover -s tests -t .

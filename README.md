@@ -9,6 +9,13 @@ Chrome、VS Code、Electron 程式都打得進去，不改你的剪貼簿，不�
 macOS ✅ · Linux（GNOME / IBus）✅ · Windows 基礎可用 · 免費 Groq API · 可完全離線 · GPL-3.0  
 *Powered by OpenAI Whisper & Groq（非官方專案）*
 
+> **English** — Voice typing for people who live inside a CJK input method (Zhuyin, Pinyin, Japanese, Korean).
+> Press a hotkey and talk; Groq Whisper transcribes, an LLM cleans it up, and the text is committed
+> through the OS input-method framework (IBus on Linux, Input Method Kit on macOS) instead of
+> clipboard + simulated Ctrl+V, so it lands reliably in Chromium/Electron apps without fighting your IME.
+> Daily-driver on macOS and Linux (GNOME); Windows still uses the older paste path.
+> **Help wanted:** KDE / fcitx5 support and a Windows TSF text service. Issues and PRs in English are welcome.
+
 📖 **[開啟圖文使用說明書（不寫程式也能跟著 AI 助理安裝）](https://bjchen-pixel.github.io/WhisperTyper-Public/)** · [PDF 版](docs/manual/WhisperTyper-使用說明書.pdf)
 
 ---
@@ -65,4 +72,4 @@ macOS ✅ · Linux（GNOME / IBus）✅ · Windows 基礎可用 · 免費 Groq A
 ## 關於作者與授權
 
 - **作者**：BJ Chen
-- **授權條款**：本專案採用 **GNU GPL v3（含第 7 條作者署名保留附加條款）** 釋出，詳見 [LICENSE](LICENSE)。歡迎自由使用、研究、修改與分享；修改或再散布時請保留程式「關於」資訊與說明文件中的原始作者名稱與網站連結。
+- **授權條款**：本專案採用 **GNU GPL v3** 釋出，詳見 [LICENSE](LICENSE)，並依第 7 條附加作者署名保留條款，詳見 [ADDITIONAL-TERMS.md](ADDITIONAL-TERMS.md)。歡迎自由使用、研究、修改與分享；修改或再散布時請保留程式「關於」資訊與說明文件中的原始作者名稱與網站連結。
