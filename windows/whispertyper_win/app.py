@@ -11,6 +11,7 @@ import ctypes
 import logging
 import os
 import queue
+import subprocess
 import sys
 import threading
 import time
@@ -22,7 +23,7 @@ gpu.register_cuda_dlls()  # before anything imports ctranslate2
 from .hotkey_policy import RightAltPolicy
 from .output_policy import after_paste, before_paste
 from .recorder import SAMPLE_RATE, Recorder
-from .session import Session
+from .session import Session, build_reload_command, parse_wait_pid
 
 from text_processing import filter_asr_result  # repo-root shared rules
 
@@ -42,14 +43,40 @@ def _setup_logging():
     logging.basicConfig(level=logging.INFO, handlers=[handler])
 
 
-def _single_instance():
+SYNCHRONIZE = 0x00100000
+
+
+def _wait_for_process_exit(pid, timeout=10.0):
     kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+    kernel32.OpenProcess.restype = wintypes.HANDLE
+    kernel32.WaitForSingleObject.argtypes = (wintypes.HANDLE, wintypes.DWORD)
+    kernel32.WaitForSingleObject.restype = wintypes.DWORD
+    kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
+    handle = kernel32.OpenProcess(SYNCHRONIZE, False, pid)
+    if not handle:
+        return
+    try:
+        kernel32.WaitForSingleObject(handle, int(timeout * 1000))
+    finally:
+        kernel32.CloseHandle(handle)
+
+
+def _single_instance(reloading=False):
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateMutexW.argtypes = (ctypes.c_void_p, wintypes.BOOL, wintypes.LPCWSTR)
     kernel32.CreateMutexW.restype = wintypes.HANDLE
-    handle = kernel32.CreateMutexW(None, False, "Local\\WhisperTyper.SingleInstance")
-    if ctypes.get_last_error() == 183:  # ERROR_ALREADY_EXISTS
-        ctypes.windll.user32.MessageBoxW(None, "WhisperTyper 已經在執行（看右下角系統匣）。", "WhisperTyper", 0x40)
-        sys.exit(0)
-    return handle
+    kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
+    deadline = time.monotonic() + (5.0 if reloading else 0.0)
+    while True:
+        handle = kernel32.CreateMutexW(None, False, "Local\\WhisperTyper.SingleInstance")
+        if ctypes.get_last_error() != 183:  # ERROR_ALREADY_EXISTS
+            return handle
+        kernel32.CloseHandle(handle)
+        if time.monotonic() >= deadline:
+            ctypes.windll.user32.MessageBoxW(None, "WhisperTyper 已經在執行（看右下角系統匣）。", "WhisperTyper", 0x40)
+            sys.exit(0)
+        time.sleep(0.05)
 
 
 class App:
@@ -329,6 +356,8 @@ class App:
                  checked=lambda _i: self._autostart_enabled()),
             item("開啟記錄檔", lambda _i, _m: os.startfile(os.path.join(config.config_dir(), "whispertyper.log"))),
             menu.SEPARATOR,
+            item("重啟並載入程式", lambda _i, _m: self.reload_app(),
+                 enabled=lambda _i: self.can_reload()),
             item("結束", lambda _i, _m: self.quit()),
         ))
 
@@ -375,6 +404,25 @@ class App:
         self._refresh_tray()
 
     # -------------------------------------------------------------------- run
+    def can_reload(self):
+        with self.session_lock:
+            return self.session.can_reload()
+
+    def reload_app(self):
+        if not self.can_reload():
+            return
+        entry = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "WhisperTyper.pyw")
+        cmd, flags = build_reload_command(
+            sys.base_prefix, entry, os.getpid(), fallback_executable=sys.executable)
+        try:
+            subprocess.Popen(cmd, cwd=os.path.dirname(entry), creationflags=flags, close_fds=True)
+        except OSError as error:
+            log.exception("reload launch failed")
+            self.notify("無法重新啟動", str(error))
+            return
+        log.info("reloading into new process (old pid=%d)", os.getpid())
+        self.quit()
+
     def quit(self):
         self.actions.put("quit")
         self.hook.stop()
@@ -431,7 +479,11 @@ def main():
     threading.excepthook = lambda args: _log_uncaught(args.exc_type, args.exc_value, args.exc_traceback)
     # Own app identity, so notifications are labelled WhisperTyper rather than "Python".
     ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("WhisperTyper")
-    _mutex = _single_instance()  # noqa: F841  (held for process lifetime)
+    wait_pid = parse_wait_pid(sys.argv, current_pid=os.getpid())
+    if wait_pid is not None:
+        log.info("waiting for previous instance pid=%d to exit", wait_pid)
+        _wait_for_process_exit(wait_pid)
+    _mutex = _single_instance(reloading=wait_pid is not None)  # noqa: F841  (held for process lifetime)
     try:
         App().run()
     except Exception:

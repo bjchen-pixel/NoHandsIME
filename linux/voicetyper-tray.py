@@ -42,6 +42,26 @@ def request(command):
         return client.recv(65536).decode()
 
 
+def can_reload(state):
+    return state not in {"recording", "busy"}
+
+
+def resolve_repo_dir(installed_root=ROOT):
+    marker = Path(installed_root) / "source_dir"
+    candidates = []
+    try:
+        saved = marker.read_text(encoding="utf-8").strip()
+        if saved:
+            candidates.append(Path(saved))
+    except OSError:
+        pass
+    candidates.append(Path(installed_root).parent)
+    for candidate in candidates:
+        if (candidate / "linux/install-ui.sh").is_file():
+            return candidate.resolve()
+    return None
+
+
 class Tray:
     def __init__(self):
         self.pending = False
@@ -84,6 +104,7 @@ class Tray:
         self.menu.append(self.autostart)
         self.item("查看記錄", self.show_logs)
         self.separator()
+        self.reload_item = self.item("重啟並載入程式", self.reload_app)
         self.item("結束 WhisperTyper", self.quit)
         self.menu.show_all()
         self.indicator.set_menu(self.menu)
@@ -168,6 +189,7 @@ class Tray:
         self.apply("toggle_label", "結束錄音並辨識" if state == "recording" else "開始錄音", self.toggle.set_label)
         self.apply("toggle_sensitive", state in {"idle", "recording"}, self.toggle.set_sensitive)
         self.apply("cancel_sensitive", state == "recording", self.cancel.set_sensitive)
+        self.apply("reload_sensitive", can_reload(state), self.reload_item.set_sensitive)
         self.sync_toggle(self.mode_items.get(data.get("mode"), self.mode_items["ai"]), True)
         self.sync_toggle(self.ai, data.get("deepseek", False))
         polish = "DeepSeek" if data.get("polish") == "deepseek" else "Groq"
@@ -272,6 +294,29 @@ class Tray:
                               capture_output=True).stdout
         child = subprocess.Popen(["zenity", "--text-info", "--title=WhisperTyper · 記錄", "--width=800", "--height=500"], stdin=subprocess.PIPE)
         threading.Thread(target=child.communicate, args=(logs,), daemon=True).start()
+
+    def reload_app(self, *_):
+        if not can_reload(self.data.get("state", "idle")):
+            return
+        repo_dir = resolve_repo_dir(ROOT)
+        if repo_dir is None:
+            subprocess.run(["notify-send", "WhisperTyper",
+                            "找不到專案原始碼目錄，請先在專案目錄執行 bash linux/install-ui.sh。"])
+            return
+        script = repo_dir / "linux/reload.sh"
+        if not script.is_file():
+            script = ROOT / "reload.sh"
+        if not script.is_file():
+            subprocess.run(["notify-send", "WhisperTyper", "找不到 linux/reload.sh，無法載入新程式。"])
+            return
+        cmd = ["systemd-run", "--user", "--collect"]
+        for var in ("DISPLAY", "WAYLAND_DISPLAY", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"):
+            if os.environ.get(var):
+                cmd.append("--setenv=%s=%s" % (var, os.environ[var]))
+        cmd.extend(["/usr/bin/env", "bash", str(script), str(repo_dir)])
+        result = subprocess.run(cmd, capture_output=True)
+        if result.returncode:
+            subprocess.run(["notify-send", "WhisperTyper", "無法啟動重啟程序，請檢查 systemd 使用者服務狀態。"])
 
     def quit(self, *_):
         subprocess.Popen(["systemctl", "--user", "stop", "voicetyper.service", "voicetyper-tray.service"])

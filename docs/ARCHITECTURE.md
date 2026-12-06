@@ -64,7 +64,7 @@
 | 焦點查詢 | `linux/gnome-extension/`：GNOME Shell 擴充功能，回報前景視窗（舊送字路線用） |
 | systemd | `voicetyper.service`、`voicetyper-tray.service`；drop-in `60-ibus-restore.conf`（停止後補回輸入法）、`70-graphical-session.conf`（跟著登入啟動） |
 | 閃退紀錄 | `linux/crash-watch.sh` + `voicetyper-crashwatch.service`：gnome-shell segfault 時存紀錄到 `~/.local/state/voicetyper/crashes/`（排查用，見 PLAN 雷區） |
-| 安裝／更新 | `bash linux/install-ui.sh`；檢查：`bash linux/doctor.sh` |
+| 安裝／更新 | `bash linux/install-ui.sh`（會把 repo 路徑記到 `~/.local/share/voicetyper/source_dir` 並部署 `linux/reload.sh`）；檢查：`bash linux/doctor.sh`。改完程式後可直接點狀態列選單「重啟並載入程式」（以 `systemd-run --user --collect` 在托盤服務 cgroup 外執行 `reload.sh`：先檢查 Python 語法，再跑 `install-ui.sh` 重啟 `voicetyper` 與 `voicetyper-tray` 雙服務，失敗則跳通知並維持舊版；紀錄在 `~/.local/share/voicetyper/reload.log`） |
 | 安裝位置 | `~/.local/share/voicetyper/`（程式與 venv） |
 | 設定檔 | `~/.config/voicetyper/config`（`key=value`，項目見 [linux/README.md](../linux/README.md)） |
 | 金鑰 | `~/.config/voicetyper/groq.key`、`deepseek.key`（權限 600） |
@@ -92,7 +92,7 @@
 | 項目 | 位置 |
 |---|---|
 | 程式 | `windows/whispertyper_win/`：`app.py`（主流程）、`winio.py`（熱鍵 hook、剪貼簿、SendInput、UI Automation）、`pipeline.py`（整理）、`ui.py`（系統匣）、各 `*_policy.py`（可測試的判斷） |
-| 安裝／啟動 | `windows/setup.bat`、`windows/start.bat`（細節見 [windows/README.md](../windows/README.md)） |
+| 安裝／啟動 | `windows/setup.bat`、`windows/start.bat`（細節見 [windows/README.md](../windows/README.md)）。改完程式後可點系統匣選單「重啟並載入程式」（以 `DETACHED_PROCESS \| CREATE_NEW_PROCESS_GROUP` 啟動 `pythonw.exe WhisperTyper.pyw --wait-pid <舊PID>`，新程序先以 `WaitForSingleObject` 等舊程序結束釋放 `Local\WhisperTyper.SingleInstance` mutex 後接手；紀錄同樣寫入 `%APPDATA%\WhisperTyper\whispertyper.log`） |
 | 登入自動啟動 | 系統匣選單寫入 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` |
 | 設定、金鑰、紀錄 | `%APPDATA%\WhisperTyper\`（`whispertyper.log`）；金鑰也可放 Windows 認證管理員 |
 
@@ -119,7 +119,8 @@
 | Linux 送字 | `linux/ibus_commit.py`（規則）、`linux/ibus_backend.py`（接線）、`linux/voicetyper.py` 的 `perform_delivery()` |
 | Mac 送字 | `mac/IMKCommit.swift`（輸入法送字判斷）、`mac/IMKBackend.swift`、`mac/imk/`；退路 `mac/SessionPolicy.swift`（判斷）、`mac/main.swift`（貼上） |
 | Windows 送字 | `windows/whispertyper_win/output_policy.py`（判斷）、`winio.py`（貼上） |
-| Linux 狀態列選單 | `linux/voicetyper-tray.py` |
+| Windows 狀態列／重啟 | `windows/whispertyper_win/app.py`、`windows/whispertyper_win/session.py` |
+| Linux 狀態列選單 | `linux/voicetyper-tray.py`、`linux/reload.sh` |
 | 三平台都要遵守的行為 | 先改 `shared/RULES.md`，再改各平台 |
 
 ## 六、命名

@@ -42,7 +42,7 @@ def make_tray():
     t.data = {}
     t.indicator = MagicMock()
     t.status, t.engine, t.last = MagicMock(), MagicMock(), MagicMock()
-    t.toggle, t.cancel = MagicMock(), MagicMock()
+    t.toggle, t.cancel, t.reload_item = MagicMock(), MagicMock(), MagicMock()
     t.ai, t.cloud_asr = FakeToggle(), FakeToggle()
     t.mode_items = {m: FakeToggle() for m in tray.MODES}
     return t
@@ -113,6 +113,80 @@ class RefreshTests(unittest.TestCase):
         t.refresh(newer)
         self.assertIs(t.data, newer)
         self.assertFalse(t.syncing)
+
+    def test_reload_item_disabled_when_recording_or_busy_and_enabled_when_idle_or_offline(self):
+        t = make_tray()
+        t.refresh(dict(IDLE, state="idle"))
+        t.reload_item.set_sensitive.assert_called_with(True)
+
+        t.refresh(dict(IDLE, state="recording"))
+        t.reload_item.set_sensitive.assert_called_with(False)
+
+        t.refresh(dict(IDLE, state="busy"))
+        self.assertEqual(t.reload_item.set_sensitive.call_count, 2)  # False -> False not repeated
+
+        t.refresh(dict(IDLE, state="offline"))
+        t.reload_item.set_sensitive.assert_called_with(True)
+
+
+class ReloadTests(unittest.TestCase):
+    def test_resolve_repo_dir_reads_source_dir_marker(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            repo = root / "repo"
+            (repo / "linux").mkdir(parents=True)
+            (repo / "linux/install-ui.sh").write_text("#!/bin/sh\n", encoding="utf-8")
+            installed = root / "installed"
+            installed.mkdir()
+            (installed / "source_dir").write_text(str(repo) + "\n", encoding="utf-8")
+            self.assertEqual(tray.resolve_repo_dir(installed), repo.resolve())
+
+    def test_resolve_repo_dir_returns_none_when_repo_missing(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            installed = Path(tmp) / "installed"
+            installed.mkdir()
+            (installed / "source_dir").write_text(str(Path(tmp) / "vanished") + "\n", encoding="utf-8")
+            self.assertIsNone(tray.resolve_repo_dir(installed))
+
+    def test_reload_notifies_and_does_not_spawn_when_repo_missing(self):
+        t = make_tray()
+        t.data = {"state": "idle"}
+        with patch.object(tray, "resolve_repo_dir", return_value=None), \
+             patch.object(tray.subprocess, "run") as run_mock:
+            t.reload_app()
+        run_mock.assert_called_once()
+        self.assertEqual(run_mock.call_args[0][0][0], "notify-send")
+
+    def test_reload_ignored_while_recording_or_busy(self):
+        t = make_tray()
+        for busy_state in ("recording", "busy"):
+            t.data = {"state": busy_state}
+            with patch.object(tray, "resolve_repo_dir") as res_mock, \
+                 patch.object(tray.subprocess, "run") as run_mock:
+                t.reload_app()
+            res_mock.assert_not_called()
+            run_mock.assert_not_called()
+
+    def test_reload_launches_transient_systemd_unit_outside_tray_cgroup(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            (repo / "linux").mkdir()
+            (repo / "linux/install-ui.sh").write_text("#!/bin/sh\n", encoding="utf-8")
+            script = repo / "linux/reload.sh"
+            script.write_text("#!/bin/sh\n", encoding="utf-8")
+            t = make_tray()
+            t.data = {"state": "idle"}
+            ok = MagicMock(returncode=0)
+            with patch.object(tray, "resolve_repo_dir", return_value=repo), \
+                 patch.object(tray.subprocess, "run", return_value=ok) as run_mock:
+                t.reload_app()
+            cmd = run_mock.call_args[0][0]
+            self.assertEqual(cmd[:3], ["systemd-run", "--user", "--collect"])
+            self.assertIn(str(script), cmd)
+            self.assertEqual(cmd[-1], str(repo))
 
 
 if __name__ == "__main__":

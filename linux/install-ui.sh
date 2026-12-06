@@ -2,6 +2,7 @@
 # Update an existing installation; preserve models, keys and settings.
 set -euo pipefail
 source_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+repo_dir="$(cd -- "$source_dir/.." && pwd)"
 target_dir="$HOME/.local/share/voicetyper"
 python_bin="$target_dir/venv/bin/python"
 test -x "$python_bin" || { echo '請先安裝 VoiceTyper 的 Python 環境與模型。' >&2; exit 1; }
@@ -9,10 +10,12 @@ export GI_TYPELIB_PATH="$target_dir/runtime/usr/lib/x86_64-linux-gnu/girepositor
 "$python_bin" -c 'import gi; gi.require_version("Gtk", "3.0"); gi.require_version("AyatanaAppIndicator3", "0.1")'
 backup_dir="$target_dir/.backups/ui-$(date +%Y%m%d-%H%M%S)"
 mkdir -p "$backup_dir" "$target_dir/icons" "$HOME/.config/systemd/user" "$HOME/.local/share/applications"
-for name in voicetyper.py voicetyper-tray.py ibus_commit.py ibus_backend.py text_processing.py delivery_policy.py recording_archive.py cloud_asr.py vocabulary.py cloud_polish.py README.md; do
+for name in voicetyper.py voicetyper-tray.py ibus_commit.py ibus_backend.py reload.sh text_processing.py delivery_policy.py recording_archive.py cloud_asr.py vocabulary.py cloud_polish.py README.md; do
   if test -f "$target_dir/$name"; then cp -p "$target_dir/$name" "$backup_dir/$name"; fi
 done
-cp "$source_dir/voicetyper.py" "$source_dir/voicetyper-tray.py" "$source_dir/ibus_commit.py" "$source_dir/ibus_backend.py" "$target_dir/"
+printf '%s\n' "$repo_dir" > "$target_dir/source_dir"
+cp "$source_dir/voicetyper.py" "$source_dir/voicetyper-tray.py" "$source_dir/ibus_commit.py" "$source_dir/ibus_backend.py" "$source_dir/reload.sh" "$target_dir/"
+chmod +x "$target_dir/reload.sh"
 cp "$source_dir/../text_processing.py" "$source_dir/README.md" "$target_dir/"
 cp "$source_dir/../delivery_policy.py" "$source_dir/../recording_archive.py" "$source_dir/../cloud_asr.py" "$source_dir/../vocabulary.py" "$source_dir/../cloud_polish.py" "$target_dir/"
 cp "$source_dir"/icons/*.svg "$target_dir/icons/"
