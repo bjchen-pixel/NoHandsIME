@@ -430,6 +430,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         menu.addItem(troubleItem)
 
         menu.addItem(NSMenuItem.separator())
+        menu.addItem(NSMenuItem(title: "重啟並載入程式", action: #selector(reloadApp), keyEquivalent: ""))
         menu.addItem(NSMenuItem(title: "結束 WhisperTyper", action: #selector(quitApp), keyEquivalent: "q"))
 
         statusItem.menu = menu
@@ -1305,6 +1306,30 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
     }
     
+    /// Hand off to reload.sh (own session, so launchd's cleanup of this job cannot kill it),
+    /// then quit; the script stops the server, rebuilds if mac/ changed, and reopens the app.
+    @objc func reloadApp() {
+        guard !isRecording && !isTranscribing else { NSSound.beep(); return }
+        let script = ProjectPaths.root.appendingPathComponent("reload.sh").path
+        guard FileManager.default.isExecutableFile(atPath: script) else {
+            showFailure("找不到 reload.sh，無法重啟"); return
+        }
+        var attr: posix_spawnattr_t? = nil
+        posix_spawnattr_init(&attr)
+        posix_spawnattr_setflags(&attr, Int16(POSIX_SPAWN_SETSID))
+        var pid: pid_t = 0
+        var argv: [UnsafeMutablePointer<CChar>?] = [strdup(script), strdup(String(getpid())), nil]
+        let rc = posix_spawn(&pid, script, nil, &attr, &argv, environ)
+        posix_spawnattr_destroy(&attr)
+        argv.forEach { free($0) }
+        guard rc == 0 else {
+            appLog("Reload helper failed to start: errno=\(rc)")
+            showFailure("無法啟動重啟程序"); return
+        }
+        appLog("Reload requested: helper pid=\(pid)")
+        quitApp()
+    }
+
     @objc func quitApp() {
         isTerminating = true
         if let proc = serverProcess, proc.isRunning {

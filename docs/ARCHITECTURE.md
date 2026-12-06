@@ -45,7 +45,7 @@
 | `recording_archive.py` | Linux | 錄音存檔，保留最近 N 筆（Mac 的錄音是永久聲音樣本，不用這個） |
 | `voice_activity.py` | Mac | Silero VAD，切掉頭尾靜音 |
 | `whisper_server.py` | Mac | Mac 的 Python 辨識後端（本機 HTTP `127.0.0.1:50123`），由 Swift App 啟動 |
-| `build.sh`、`start.sh`、`stop.sh`、`start.command`、`WhisperTyper` | Mac | 編譯 App、啟動、停止、可雙擊的啟動檔 |
+| `build.sh`、`start.sh`、`stop.sh`、`reload.sh`、`start.command`、`WhisperTyper` | Mac | 編譯 App、啟動、停止、重啟並載入程式（選單呼叫）、可雙擊的啟動檔 |
 
 **為什麼共用模組和 Mac 後端都在根目錄：** Mac App 以「找得到 `whisper_server.py` 的目錄」當專案根目錄，Windows 套件把根目錄加進 `sys.path`，Linux 安裝腳本從根目錄複製共用模組。要搬家必須三個平台一起改、各自測過，所以目前維持在根目錄。
 
@@ -79,7 +79,7 @@
 | 選單列 App | `mac/main.swift`（熱鍵、錄音、送字、選單）、`SessionPolicy.swift`（貼上判斷、路徑）、`HotkeyPolicy.swift`、`HotkeySettingsWindow.swift`、`ResultWindow.swift`、`IMKCommit.swift`（輸入法送字判斷）、`IMKBackend.swift`（切換輸入法、socket） |
 | 系統輸入法 | `mac/imk/`（`WhisperTyperIMMain.swift`、`Info.plist`），`build.sh` 裝到 `~/Library/Input Methods/WhisperTyperIM.app` |
 | 辨識後端 | 根目錄 `whisper_server.py`，App 啟動時自動開，每 5 秒健康檢查（異常結束或無回應時自動重啟） |
-| 編譯／啟動 | 在專案根目錄 `./build.sh`、`./start.sh`；停止 `./stop.sh` |
+| 編譯／啟動 | 在專案根目錄 `./build.sh`、`./start.sh`；停止 `./stop.sh`。改完程式後最快的做法：選單「重啟並載入程式」（`reload.sh`：關掉 App 與辨識服務，`mac/` 有改才重新編譯，再打開；紀錄在 `~/Library/Logs/WhisperTyper/reload.log`）。只重開 App 不會換掉還在跑的辨識服務 |
 | 登入自動啟動 | `mac/com.local.whispertyper.plist`（`build.sh` 同步到 `~/Library/LaunchAgents/`），設 `KeepAlive: SuccessfulExit=false` |
 | 設定檔 | `~/.config/whispertyper/config` |
 | 金鑰 | 環境變數 → `~/.config/whispertyper/groq.key`、`deepseek.key` → 鑰匙圈 |
