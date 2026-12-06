@@ -54,3 +54,7 @@ docs/**/*.sample.txt
 # Personal vocabulary lists (installed to ~/.config/voicetyper/vocabulary.txt)
 語音輸入詞彙表*.txt
 vocabulary.txt
+
+# Screen recordings and exported demo videos (publish the GIF via public/docs/demo.gif)
+*.mov
+*.mp4

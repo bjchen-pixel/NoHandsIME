@@ -4,7 +4,9 @@
 按熱鍵說話 → AI 潤成通順的台灣口語 → 透過系統輸入法直接打進游標位置。  
 Chrome、VS Code、Electron 程式都打得進去，不改你的剪貼簿，不跟新酷音打架。
 
-<!-- demo GIF 待補：錄好後放在 docs/demo.gif，並在這裡加上圖片連結 -->
+![WhisperTyper 示範：口述含口誤，約 1 秒後整理好的文字直接打進游標，輸入法維持注音](docs/demo.gif)
+
+<sub>實際口述：「那個幫我記一下明天下午3點，哦不對改成4點半要跟客戶開會，記得把簡報檔案帶過去」→ 去掉贅字、只留改口後的說法、補上標點，約 1 秒打進游標；全程輸入法停在注音（右上角「注」）。</sub>
 
 [![tests](https://github.com/bjchen-pixel/WhisperTyper-Public/actions/workflows/test.yml/badge.svg)](https://github.com/bjchen-pixel/WhisperTyper-Public/actions/workflows/test.yml) [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue.svg)](LICENSE)
 
