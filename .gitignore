@@ -58,3 +58,6 @@ vocabulary.txt
 # Screen recordings and exported demo videos (publish the GIF via public/docs/demo.gif)
 *.mov
 *.mp4
+
+# Private evaluation data (your own dictations); never commit
+eval/data/
