@@ -37,14 +37,17 @@
 | `windows/` | Windows | Windows 版程式（`whispertyper_win/` 套件）、安裝與啟動 `.bat`、測試、Windows 自己的切片計畫 |
 | `tests/` | 共用＋Mac | 共用模組的測試、Mac 後端測試（`test_server.py`，需 scipy）、Mac 的 Swift 測試、Mac 總測試腳本 `run_all.sh` |
 | `tools/` | 開發用 | `compare_asr_models.py`：辨識模型對照研究工具（S1），不進正式流程 |
-| `cloud_asr.py` | 共用（Linux、Mac） | Groq 語音辨識：讀金鑰、組詞彙提示、送出、丟掉「把提示念出來」的結果 |
-| `cloud_polish.py` | 共用（Linux、Mac） | Groq Qwen 潤飾，含不回答問題的安全檢查 |
-| `pipeline.py` | 共用（Linux、Mac、Windows 都已接；Windows 以 `importlib` 依路徑載入，避開同名模組） | 文字段主流程：raw／clean／ai 三種模式、潤飾服務依序退路（`GroqPolisher`、`DeepSeekPolisher`，介面是 `name`＋`polish(text, vocab)`，失敗回 None 並設 `warning`）、每個潤飾結果都過安全檢查、全失敗退規則整理。測試 `tests/test_pipeline.py` |
-| `vocabulary.py` | 共用（Linux、Mac） | 詞彙檔解析：常用詞、易混淆詞組、固定改正；算辨識提示 |
-| `text_processing.py` | 共用（三平台） | 去贅詞、簡轉繁、標點、DeepSeek 潤飾、Mac 的設定與金鑰讀取 |
+| `cloud_asr.py` | 共用（三平台） | Groq 語音辨識：讀金鑰、組詞彙提示、送出、丟掉「把提示念出來」的結果 |
+| `cloud_polish.py` | 共用（三平台） | Groq Qwen 潤飾，含不回答問題的安全檢查 |
+| `pipeline.py` | 共用（三平台都已接；Windows 以 `importlib` 依路徑載入，避開同名模組） | 辨識與文字主流程：`transcribe`（依序試辨識服務、低信心過濾、簡轉繁、回音檢查、固定改正）與 `process`（raw／clean／ai 三種模式、`GroqPolisher`／`DeepSeekPolisher`、安全檢查、全失敗退規則整理）。測試 `tests/test_pipeline.py` |
+| `vocabulary.py` | 共用（三平台） | 詞彙檔解析：常用詞、易混淆詞組、固定改正、保持原樣（簡轉繁保護詞）；算辨識提示 |
+| `text_processing.py` | 共用（三平台） | 去贅詞、簡轉繁（OpenCC `s2twp`＋轉換前內建 `KEEP_WORDS` 與詞彙檔 `extra_keep` 繁體保護表＋轉後 `S2TWP_FIXES` 例外表）、標點、DeepSeek 潤飾、Mac 的設定與金鑰讀取 |
 | `delivery_policy.py` | 共用（Linux、Windows） | 「只有確認可編輯才自動貼上」的判斷（舊送字路線） |
 | `recording_archive.py` | Linux | 錄音存檔，保留最近 N 筆（Mac 的錄音是永久聲音樣本，不用這個） |
 | `voice_activity.py` | Mac | Silero VAD，切掉頭尾靜音 |
+| `speech_gate.py` | Linux、Windows | 送辨識前的靜音擋門：`check_speech`（RMS < 0.005 → quiet；VAD 沒有人聲 → no_speech；偵測器出錯 → 放行 detector_error）與 `faster_whisper_detector`（faster-whisper 內建 onnx Silero VAD，延遲匯入）。Linux 在 `Daemon.transcribe`、Windows 在 `pipeline.transcribe(speech_detector=)` 接上。測試 `tests/test_speech_gate.py` |
+| `key_rejection.py` | 共用（Linux 安裝腳本要複製它） | 金鑰被拒絕（HTTP 401／403）的共用零件：`note`／`take`（雲端呼叫端記下、`pipeline` 取走，與連不上區分，`pipeline.transcribe`／`process` 結果的 `key_rejected` 為廠商 id）、`KeyRejectionNotices`（每家每次開程式只提醒一次，換金鑰 `reset`）、`message`／`log_line`。Mac 後端在 `/transcribe` 回應多 `key_rejected`；Linux 用 `notify-send -u critical`、換金鑰以金鑰檔 mtime 判斷；Windows 用系統匣通知。測試 `tests/test_key_rejection.py` |
+| `providers.py` | 共用（Linux 安裝腳本要複製它） | 廠商清單 `PROVIDERS`（groq／deepseek／local：能力、金鑰檔名、環境變數、鑰匙圈名稱、`validate`／`check` 函式），新增一家只要加一筆；`validate_key`／`check_key` 依清單分派；DeepSeek 金鑰格式檢查（只擋空白、貼兩次）與 `GET /models` 驗證。規格 PROVIDERS-SPEC.md。測試 `tests/test_providers.py` |
 | `whisper_server.py` | Mac | Mac 的 Python 辨識後端（本機 HTTP `127.0.0.1:50123`），由 Swift App 啟動 |
 | `build.sh`、`start.sh`、`stop.sh`、`reload.sh`、`start.command`、`WhisperTyper` | Mac | 編譯 App、啟動、停止、重啟並載入程式（選單呼叫）、可雙擊的啟動檔 |
 
@@ -77,7 +80,7 @@
 
 | 項目 | 位置 |
 |---|---|
-| 選單列 App | `mac/main.swift`（熱鍵、錄音、送字、選單）、`SessionPolicy.swift`（貼上判斷、路徑）、`HotkeyPolicy.swift`、`HotkeySettingsWindow.swift`、`ResultWindow.swift`、`IMKCommit.swift`（輸入法送字判斷）、`IMKBackend.swift`（切換輸入法、socket） |
+| 選單列 App | `mac/main.swift`（熱鍵、錄音、送字、選單）、`SessionPolicy.swift`（貼上判斷、路徑）、`HotkeyPolicy.swift`、`HotkeySettingsWindow.swift`、`ProvidersWindow.swift`（「服務與金鑰…」視窗）、`ResultWindow.swift`、`IMKCommit.swift`（輸入法送字判斷）、`IMKBackend.swift`（切換輸入法、socket） |
 | 系統輸入法 | `mac/imk/`（`WhisperTyperIMMain.swift`、`Info.plist`），`build.sh` 裝到 `~/Library/Input Methods/WhisperTyperIM.app` |
 | 辨識後端 | 根目錄 `whisper_server.py`，App 啟動時自動開，每 5 秒健康檢查（異常結束或無回應時自動重啟） |
 | 編譯／啟動 | 在專案根目錄 `./build.sh`、`./start.sh`；停止 `./stop.sh`。改完程式後最快的做法：選單「重啟並載入程式」（`reload.sh`：關掉 App 與辨識服務，`mac/` 有改才重新編譯，再打開；紀錄在 `~/Library/Logs/WhisperTyper/reload.log`）。只重開 App 不會換掉還在跑的辨識服務 |
@@ -88,14 +91,14 @@
 | 錄音 | 預設存到 `~/Library/Application Support/WhisperTyper/Recordings`（可在 `~/.config/whispertyper/config` 以 `recordings_dir=` 或環境變數 `WHISPERTYPER_RECORDINGS_DIR` 指定永久保存目錄） |
 | 紀錄 | `~/Library/Logs/WhisperTyper/`（`app.log`、`server.log`、`imk.log`，超過 5 MB 自動輪替，重開機保留；`/tmp/whisper_*.log` 指向同檔以維持相容） |
 
-### Windows（仍是第一版：本機辨識＋DeepSeek）
+### Windows（預設 Groq 辨識＋Groq Qwen 潤飾；本機 faster-whisper 與 DeepSeek 保留為退路／選項）
 
 | 項目 | 位置 |
 |---|---|
-| 程式 | `windows/whispertyper_win/`：`app.py`（主流程）、`winio.py`（熱鍵 hook、剪貼簿、SendInput、UI Automation）、`pipeline.py`（薄轉接：簡轉繁一次後交給根目錄共用 `pipeline.process`）、`ui.py`（系統匣）、各 `*_policy.py`（可測試的判斷） |
+| 程式 | `windows/whispertyper_win/`：`app.py`（主流程、系統匣選單；`ProvidersAdapter` 接「服務與金鑰…」視窗，視窗本體在 `ui.py`）、`winio.py`（熱鍵 hook、剪貼簿、SendInput、UI Automation）、`pipeline.py`（轉接共用 `pipeline.transcribe` 與 `pipeline.process`：記憶體 WAV 送 Groq Whisper、失敗退本機 faster-whisper，潤飾支援 Groq／DeepSeek 並記下各階段片段與服務診斷紀錄）、`config.py`（`asr=groq\|local`、`polish=groq\|deepseek`、Groq／DeepSeek 金鑰查詢）、`ui.py`（狀態膠囊、結果視窗、Groq／DeepSeek 金鑰對話框）、各 `*_policy.py`（可測試的判斷） |
 | 安裝／啟動 | `windows/setup.bat`、`windows/start.bat`（細節見 [windows/README.md](../windows/README.md)）。改完程式後可點系統匣選單「重啟並載入程式」（以 `DETACHED_PROCESS \| CREATE_NEW_PROCESS_GROUP` 啟動 `pythonw.exe WhisperTyper.pyw --wait-pid <舊PID>`，新程序先以 `WaitForSingleObject` 等舊程序結束釋放 `Local\WhisperTyper.SingleInstance` mutex 後接手；紀錄同樣寫入 `%APPDATA%\WhisperTyper\whispertyper.log`） |
 | 登入自動啟動 | 系統匣選單寫入 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` |
-| 設定、金鑰、紀錄 | `%APPDATA%\WhisperTyper\`（`whispertyper.log`）；金鑰也可放 Windows 認證管理員 |
+| 設定、金鑰、紀錄 | `%APPDATA%\WhisperTyper\`（`config`、`groq.key`、`deepseek.key`、`vocabulary.txt`、`whispertyper.log`）；金鑰讀取順序：環境變數（`GROQ_API_KEY`／`DEEPSEEK_API_KEY`）→ `.key` 檔 → Windows 認證管理員（`WhisperTyper`） |
 
 ## 四、測試
 
@@ -122,7 +125,7 @@
 | Mac 送字 | `mac/IMKCommit.swift`（輸入法送字判斷）、`mac/IMKBackend.swift`、`mac/imk/`；退路 `mac/SessionPolicy.swift`（判斷）、`mac/main.swift`（貼上） |
 | Windows 送字 | `windows/whispertyper_win/output_policy.py`（判斷）、`winio.py`（貼上） |
 | Windows 狀態列／重啟 | `windows/whispertyper_win/app.py`、`windows/whispertyper_win/session.py` |
-| Linux 狀態列選單 | `linux/voicetyper-tray.py`、`linux/reload.sh` |
+| Linux 狀態列選單 | `linux/voicetyper-tray.py`（含「服務與金鑰…」視窗 `ProvidersWindow`）、`linux/reload.sh` |
 | 三平台都要遵守的行為 | 先改 `shared/RULES.md`，再改各平台 |
 
 ## 六、命名

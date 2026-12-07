@@ -195,5 +195,25 @@ class ApplyCorrectionsTests(unittest.TestCase):
         self.assertEqual(applied, [("Cloud Code", "Claude Code")])
 
 
+class KeepWordsSectionTests(unittest.TestCase):
+    def test_keep_words_section_parses_multi_char_terms_and_deduplicates(self):
+        v = parse_vocabulary(
+            "# 常用詞\nChatGPT\n\n# 保持原樣\n  李松仁 \n\n# 註解略過\n萬里長征\n李松仁\n")
+        self.assertEqual(v.words, ["ChatGPT"])
+        self.assertEqual(list(v.keep_words), ["李松仁", "萬里長征"])
+        self.assertEqual(v.problems, [])
+
+    def test_single_character_keep_word_is_rejected_and_recorded_in_problems(self):
+        v = parse_vocabulary("# 保持原樣\n里\n李松仁\n干\n")
+        self.assertEqual(list(v.keep_words), ["李松仁"])
+        self.assertEqual(len(v.problems), 2)
+        self.assertIn("line 2", v.problems[0])
+        self.assertIn("line 4", v.problems[1])
+
+    def test_four_arg_positional_vocabulary_defaults_keep_words_to_empty(self):
+        legacy = vocabulary.Vocabulary(["Groq"], [], [("a", "b")], [])
+        self.assertEqual(list(legacy.keep_words), [])
+
+
 if __name__ == "__main__":
     unittest.main()

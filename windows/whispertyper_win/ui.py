@@ -1,4 +1,4 @@
-"""Tkinter UI: status pill (never takes focus), result window, key dialog.
+"""Tkinter UI: status pill (never takes focus), result window, providers window, key dialog.
 
 All methods must be called on the Tk thread; other threads use ``UI.call``.
 """
@@ -140,3 +140,172 @@ class UI:
             show="*", parent=self.root)
         if key and key.strip():
             on_key(key.strip())
+
+    def ask_groq_key(self, on_key):
+        key = simpledialog.askstring(
+            "WhisperTyper · Groq 金鑰",
+            "貼上你自己的 Groq API Key（gsk_ 開頭，會存進 Windows 認證管理員，不會寫進檔案）：",
+            show="*", parent=self.root)
+        if key and key.strip():
+            on_key(key.strip())
+
+    # ---- 服務與金鑰 (docs/v2/PROVIDERS-SPEC.md) ----
+    KEY_VENDORS = (("groq", "Groq"), ("deepseek", "DeepSeek"))
+
+    def show_providers(self, adapter):
+        """adapter: state() -> {asr, polish, keys: {vendor: {present, from_env}}, verified: {vendor: bool|None}},
+        select_asr(engine), select_polish(engine), validate_key(vendor, raw) -> (key|None, message),
+        save_and_verify_key(vendor, raw, done(verified, message)). The window never stores key text."""
+        if getattr(self, "_providers", None) is not None and self._providers.winfo_exists():
+            self._providers_refresh()
+            self._providers.lift()
+            self._providers.focus_force()
+            return
+        win = tk.Toplevel(self.root)
+        win.title("WhisperTyper · 服務與金鑰")
+        win.resizable(False, False)
+        self._providers, self._providers_adapter = win, adapter
+        frame = tk.Frame(win, padx=20, pady=16)
+        frame.pack(fill="both")
+        self._asr_var, self._polish_var = tk.StringVar(), tk.StringVar()
+        self._syncing = False
+
+        def header(text):
+            tk.Label(frame, text=text, font=(FONT[0], 11, "bold")).pack(anchor="w", pady=(10, 2))
+
+        def note(text):
+            label = tk.Label(frame, text=text, font=(FONT[0], 9), fg="#666666", wraplength=440, justify="left")
+            label.pack(anchor="w")
+            return label
+
+        def radio(var, value, text, command):
+            row = tk.Frame(frame)
+            row.pack(anchor="w", padx=(16, 0))
+            tk.Radiobutton(row, text=text, variable=var, value=value, font=FONT, command=command).pack(side="left")
+            warn = tk.Label(row, text="", fg="#e65100", font=(FONT[0], 10))
+            warn.pack(side="left", padx=8)
+            return warn
+
+        header("語音辨識")
+        self._asr_warn = radio(self._asr_var, "groq", "Groq（雲端，較準）", self._providers_asr)
+        radio(self._asr_var, "local", "本機（不送雲端）", self._providers_asr)
+        header("AI 整理用哪一家")
+        note("只在潤飾模式選「AI 整理」時使用；要不要用 AI 仍由選單的潤飾模式決定。")
+        self._polish_groq_warn = radio(self._polish_var, "groq", "Groq Qwen", self._providers_polish)
+        self._polish_deepseek_warn = radio(self._polish_var, "deepseek", "DeepSeek", self._providers_polish)
+        header("金鑰")
+        note("金鑰依廠商存放：Groq 一把同時給辨識與 AI 整理用。存在 Windows 認證管理員，不會顯示或寫進紀錄。")
+        self._key_rows = {}
+        for vendor, name in self.KEY_VENDORS:
+            row = tk.Frame(frame)
+            row.pack(anchor="w", padx=(16, 0), pady=2, fill="x")
+            tk.Label(row, text=name, font=FONT, width=9, anchor="w").pack(side="left")
+            status = tk.Label(row, text="尚未設定", font=FONT, width=22, anchor="w")
+            status.pack(side="left")
+            button = tk.Button(row, text="設定…", width=8,
+                               command=lambda v=vendor, n=name: self._ask_vendor_key(v, n))
+            button.pack(side="left")
+            env = tk.Label(frame, text="", font=(FONT[0], 9), fg="#666666")
+            self._key_rows[vendor] = (status, button, env, row)
+        buttons = tk.Frame(frame)
+        buttons.pack(fill="x", pady=(14, 0))
+        tk.Button(buttons, text="關閉", width=10, command=win.destroy).pack(side="right")
+        win.bind("<Escape>", lambda _e: win.destroy())
+        self._providers_refresh()
+        win.update_idletasks()
+        x = (win.winfo_screenwidth() - win.winfo_reqwidth()) // 2
+        y = (win.winfo_screenheight() - win.winfo_reqheight()) // 3
+        win.geometry("+%d+%d" % (x, y))
+        win.lift()
+        win.focus_force()
+
+    @staticmethod
+    def key_status_text(present, verified):
+        if not present:
+            return "尚未設定"
+        return {True: "可以使用 ✓", False: "被拒絕，請到後台重新產生"}.get(verified, "尚未驗證")
+
+    def _providers_refresh(self):
+        win = getattr(self, "_providers", None)
+        if win is None or not win.winfo_exists():
+            return
+        state = self._providers_adapter.state()
+        self._syncing = True
+        self._asr_var.set(state.get("asr", "groq"))
+        self._polish_var.set(state.get("polish", "groq"))
+        self._syncing = False
+        keys, verified = state.get("keys", {}), state.get("verified", {})
+        groq = keys.get("groq", {}).get("present", False)
+        deepseek = keys.get("deepseek", {}).get("present", False)
+        self._asr_warn.config(text="" if groq else "⚠ 尚未設定金鑰，會改用本機辨識")
+        self._polish_groq_warn.config(text="" if groq else "⚠ 尚未設定金鑰")
+        self._polish_deepseek_warn.config(text="" if deepseek else "⚠ 尚未設定金鑰")
+        for vendor, name in self.KEY_VENDORS:
+            info = keys.get(vendor, {})
+            status, button, env, row = self._key_rows[vendor]
+            status.config(text=self.key_status_text(info.get("present", False), verified.get(vendor)),
+                          fg="#c62828" if verified.get(vendor) is False else "#000000")
+            button.config(text="更換…" if info.get("present") else "設定…")
+            if info.get("from_env"):
+                env.config(text="目前使用環境變數的 %s 金鑰，在這裡更換不會生效。" % name)
+                env.pack(anchor="w", padx=(16, 0), after=row)
+            else:
+                env.pack_forget()
+
+    def _providers_asr(self):
+        if not self._syncing:
+            self._providers_adapter.select_asr(self._asr_var.get())
+            self._providers_refresh()
+
+    def _providers_polish(self):
+        if not self._syncing:
+            self._providers_adapter.select_polish(self._polish_var.get())
+            self._providers_refresh()
+
+    def _ask_vendor_key(self, vendor, name):
+        adapter = self._providers_adapter
+        dlg = tk.Toplevel(self._providers)
+        dlg.title("WhisperTyper · %s 金鑰" % name)
+        dlg.resizable(False, False)
+        dlg.transient(self._providers)
+        frame = tk.Frame(dlg, padx=18, pady=14)
+        frame.pack()
+        hint = "（gsk_ 開頭、56 字元）" if vendor == "groq" else ""
+        tk.Label(frame, text="貼上 %s API Key%s，存進 Windows 認證管理員：" % (name, hint), font=FONT).pack(anchor="w")
+        entry = tk.Entry(frame, show="●", width=48, font=FONT)
+        entry.pack(fill="x", pady=6)
+        feedback = tk.Label(frame, text="尚未輸入", font=(FONT[0], 10), fg="#666666")
+        feedback.pack(anchor="w")
+        buttons = tk.Frame(frame)
+        buttons.pack(fill="x", pady=(10, 0))
+        save = tk.Button(buttons, text="儲存並驗證", width=12, state="disabled")
+        save.pack(side="right")
+        tk.Button(buttons, text="取消", width=8, command=dlg.destroy).pack(side="right", padx=8)
+
+        def changed(_event=None):
+            key, message = adapter.validate_key(vendor, entry.get())
+            feedback.config(text=message)
+            save.config(state="normal" if key else "disabled")
+
+        def finished(verified, message):
+            # Called from a worker thread; hop to the Tk thread.
+            self.call(lambda: (self._providers_refresh(),
+                               feedback.winfo_exists() and dlg.destroy()))
+
+        def submit(_event=None):
+            if str(save["state"]) != "normal":
+                return
+            raw = entry.get()
+            entry.delete(0, "end")
+            save.config(state="disabled")
+            feedback.config(text="正在儲存並驗證…")
+            adapter.save_and_verify_key(vendor, raw, finished)
+
+        entry.bind("<KeyRelease>", changed)
+        entry.bind("<<Paste>>", lambda _e: dlg.after(10, changed))
+        entry.bind("<Return>", submit)
+        save.config(command=submit)
+        dlg.bind("<Escape>", lambda _e: dlg.destroy())
+        dlg.grab_set()
+        entry.focus_force()
+

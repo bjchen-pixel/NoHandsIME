@@ -3,30 +3,58 @@ from collections import namedtuple
 
 import cloud_asr
 import cloud_polish
+import key_rejection
 import text_processing
 import vocabulary
 
-Result = namedtuple("Result", "text warning polish_engine")
-TranscribeResult = namedtuple("TranscribeResult", "text engine fallback corrections_applied raw")
+# key_rejected: provider ids whose key was refused (HTTP 401/403) during this call.
+# Unreachable / timeout / 5xx never count.
+Result = namedtuple("Result", "text warning polish_engine key_rejected", defaults=((),))
+TranscribeResult = namedtuple(
+    "TranscribeResult", "text engine fallback corrections_applied raw key_rejected",
+    defaults=((),))
+
+
+def _attach_rejected(error, rejected):
+    """An exception escaping the pipeline keeps the rejections seen so far (error.key_rejected)."""
+    try:
+        error.key_rejected = tuple(rejected)
+    except Exception:
+        pass
+    return error
+
+
+def _collect_rejected(objects, rejected):
+    for obj in objects:
+        vendor = getattr(obj, "vendor", None)
+        if vendor and getattr(obj, "key_rejected", False) and vendor not in rejected:
+            rejected.append(vendor)
 
 
 class GroqPolisher:
     """polish() returns text, or None with `warning` set to the reason."""
 
+    vendor = "groq"
+
     def __init__(self, key_provider, log=None):
         self.name = "groq:" + cloud_polish.POLISH_MODEL
         self.warning = None
+        self.key_rejected = False
         self._key_provider = key_provider
         self._log = log
 
     def polish(self, text, vocab):
+        self.key_rejected = False
         key = self._key_provider()
         if not key:
             self.warning = "找不到 Groq 金鑰，已改用規則整理。"
             return None
+        key_rejection.clear()
         result = cloud_polish.groq_polish(text, key, vocab=vocab, log=self._log)
+        self.key_rejected = key_rejection.take()
         if result is None:
-            self.warning = "Groq 潤飾未回應，已改用規則整理。"
+            self.warning = ("Groq 金鑰失效，已改用規則整理。" if self.key_rejected
+                            else "Groq 潤飾未回應，已改用規則整理。")
             return None
         self.warning = None
         return result
@@ -36,14 +64,17 @@ class DeepSeekPolisher:
     """Wraps clean_fn(text) -> (text, warning); a warning means failure."""
 
     name = "deepseek"
+    vendor = "deepseek"
 
     def __init__(self, clean_fn):
         self.warning = None
+        self.key_rejected = False
         self._clean_fn = clean_fn
 
     def polish(self, text, vocab):
         result, warning = self._clean_fn(text)
         self.warning = warning
+        self.key_rejected = warning == text_processing.DEEPSEEK_REJECTED_WARNING
         return None if warning else result
 
 
@@ -61,8 +92,14 @@ def process(text, mode, *, polishers, normalize, vocab=None,
     if disabled_warning:
         return Result(cleaned, disabled_warning, "rules")
     warning = None
+    rejected = []
     for polisher in polishers:
-        result = polisher.polish(text, vocab)
+        try:
+            result = polisher.polish(text, vocab)
+        except Exception as error:
+            _collect_rejected([polisher], rejected)
+            raise _attach_rejected(error, rejected)
+        _collect_rejected([polisher], rejected)
         if result is None:
             warning = polisher.warning
             continue
@@ -70,24 +107,29 @@ def process(text, mode, *, polishers, normalize, vocab=None,
         if problem:
             warning = problem
             continue
-        return Result(normalize(result), None, polisher.name)
-    return Result(cleaned, warning, "rules")
+        return Result(normalize(result), None, polisher.name, tuple(rejected))
+    return Result(cleaned, warning, "rules", tuple(rejected))
 
 
 class GroqTranscriber:
     """Groq Whisper; extra options (wav_bytes, language, ...) go straight to cloud_asr."""
 
     uses_prompt = True
+    vendor = "groq"
 
     def __init__(self, key, *, log=None, **options):
         self.name = "groq:" + cloud_asr.DEFAULT_MODEL
+        self.key_rejected = False
         self._key = key
         self._log = log
         self._options = options
 
     def transcribe(self, audio, prompt):
-        return cloud_asr.groq_transcribe(audio, self._key, prompt=prompt, log=self._log,
-                                         **self._options)
+        key_rejection.clear()
+        result = cloud_asr.groq_transcribe(audio, self._key, prompt=prompt, log=self._log,
+                                           **self._options)
+        self.key_rejected = key_rejection.take()
+        return result
 
 
 def vocab_or_builtin(loaded):
@@ -99,8 +141,14 @@ def vocab_or_builtin(loaded):
 
 def transcribe(audio, *, transcribers, prompt, normalize, corrections=()):
     failed = False
+    rejected = []
     for transcriber in transcribers:
-        raw = transcriber.transcribe(audio, prompt)
+        try:
+            raw = transcriber.transcribe(audio, prompt)
+        except Exception as error:
+            _collect_rejected([transcriber], rejected)
+            raise _attach_rejected(error, rejected)
+        _collect_rejected([transcriber], rejected)
         if raw is None:
             failed = True
             continue
@@ -113,5 +161,5 @@ def transcribe(audio, *, transcribers, prompt, normalize, corrections=()):
         applied = []
         if corrections:
             text, applied = vocabulary.apply_corrections(text, corrections)
-        return TranscribeResult(text, transcriber.name, failed, applied, raw)
-    return TranscribeResult("", None, failed, [], None)
+        return TranscribeResult(text, transcriber.name, failed, applied, raw, tuple(rejected))
+    return TranscribeResult("", None, failed, [], None, tuple(rejected))

@@ -5,6 +5,8 @@ import urllib.error
 import urllib.request
 import uuid
 
+import key_rejection
+
 GROQ_URL = "https://api.groq.com/openai/v1/audio/transcriptions"
 DEFAULT_MODEL = "whisper-large-v3"
 # Temporary until S3 adds a vocabulary file. Groq and Grok are both listed on
@@ -96,6 +98,8 @@ def groq_transcribe(wav_path, key, prompt=None, model=DEFAULT_MODEL, language="z
         with opener(request, timeout=timeout) as response:
             raw = response.read()
     except urllib.error.HTTPError as e:
+        if e.code in (401, 403):
+            key_rejection.note()
         return fail("HTTP %d" % e.code)
     except Exception as e:  # URLError, timeout, socket errors
         return fail(type(e).__name__)

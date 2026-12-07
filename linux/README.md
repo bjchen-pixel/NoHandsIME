@@ -24,7 +24,11 @@
 
 ## 狀態列選單
 
-開始／結束錄音、取消錄音、三種模式（原文／本機去贅詞／AI 整理）、語音送雲端辨識（Groq）、允許 AI 潤飾、自訂詞彙…、設定 Groq 金鑰…、登入後自動啟動、查看記錄、結束 WhisperTyper。選單也會顯示目前的辨識引擎與「上一句」的耗時。
+開始／結束錄音、取消錄音、三種模式（原文／本機去贅詞／AI 整理，AI 整理會標出目前用哪一家）、允許 AI 潤飾、自訂詞彙…、服務與金鑰…、登入後自動啟動、查看記錄、結束 WhisperTyper。選單也會顯示目前的辨識引擎與「上一句」的耗時。
+
+「服務與金鑰…」視窗：選辨識服務（Groq 雲端／本機）、AI 整理用哪一家（Groq Qwen／DeepSeek），並設定 Groq、DeepSeek 金鑰（輸入只顯示圓點，會檢查格式、存檔後連線驗證）。使用中金鑰被拒絕時，會跳出不會自動消失的通知（勿擾模式下也看得到）。
+
+沒有人聲的錄音（靜音、底噪、鍵盤聲）不會送去辨識，也不會打字，避免雲端辨識把雜音「聽」成「謝謝觀看」之類的字。
 
 ## 設定
 
@@ -42,8 +46,8 @@
 
 | 檔案 | 位置 |
 |---|---|
-| Groq 金鑰 | `~/.config/voicetyper/groq.key`（權限 600；建議用選單「設定 Groq 金鑰…」，會檢查長度與格式） |
-| DeepSeek 金鑰（選用） | `~/.config/voicetyper/deepseek.key`（權限 600） |
+| Groq 金鑰 | `~/.config/voicetyper/groq.key`（權限 600；建議用選單「服務與金鑰…」，會檢查長度與格式） |
+| DeepSeek 金鑰（選用） | `~/.config/voicetyper/deepseek.key`（權限 600；同樣可從「服務與金鑰…」設定） |
 | 詞彙檔 | `~/.config/voicetyper/vocabulary.txt`（選單「自訂詞彙…」開啟；改完下一句就生效） |
 | 錄音存檔 | `~/.local/share/voicetyper/recordings/` |
 | 本機辨識模型 | 預設自動使用 `faster-whisper` 的 `small` 模型；可在設定檔加 `local_model=<路徑>` 或環境變數 `VOICETYPER_MODEL` 指定既有模型目錄 |
@@ -87,7 +91,7 @@ bash linux/install-ui.sh
    ```
    熱鍵：設定 → 鍵盤 → 自訂快速鍵，指令填 `~/.local/bin/voicetyper-toggle toggle`，按「変換」鍵（或任何你想用的鍵）。
 6. **其餘全部**：`bash linux/install-ui.sh`（服務掛到登入啟動、狀態列、GNOME 擴充功能、輔助使用設定）。完成後**登出再登入**。
-7. **金鑰**：狀態列選單「設定 Groq 金鑰…」。
+7. **金鑰**：狀態列選單「服務與金鑰…」→ Groq 那一列按「設定…」。
 8. **檢查**：`bash linux/doctor.sh`，全部 ✅ 才算裝好；有 ❌ 會附修正方法。
 
 ## 疑難排解

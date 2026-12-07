@@ -46,6 +46,18 @@ class SocketBase(unittest.TestCase):
         return json.loads(self.daemon.handle("status-json"))
 
 
+class AiToggleNoticeTests(SocketBase):
+    def test_ai_toggle_notification_names_no_vendor(self):
+        notes = []
+        with patch.object(vt, "notify", lambda title, msg, **k: notes.append(msg)):
+            self.daemon.handle("ai")  # default on -> off
+            self.daemon.handle("ai")  # -> on
+        self.assertEqual(len(notes), 2)
+        for msg in notes:
+            self.assertNotIn("DeepSeek", msg)
+            self.assertNotIn("Groq", msg)
+
+
 class AsrCommandTests(SocketBase):
     def test_asr_command_sets_config_and_keeps_other_keys(self):
         vt.write_conf({"mode": "raw", "polish": "deepseek"})
@@ -60,6 +72,22 @@ class AsrCommandTests(SocketBase):
         for bad in ("asr cloud", "asr ", "asr GROQ"):
             self.assertEqual(self.daemon.handle(bad), "error")
         self.assertEqual(vt.read_conf(), {"asr": "local"})
+
+
+class PolishCommandTests(SocketBase):
+    def test_polish_command_sets_config_and_keeps_other_keys(self):
+        vt.write_conf({"mode": "raw", "asr": "local"})
+        self.assertEqual(self.daemon.handle("polish deepseek"), "ok")
+        self.assertEqual(vt.read_conf(), {"mode": "raw", "asr": "local", "polish": "deepseek"})
+        self.assertEqual(self.daemon.handle("polish groq"), "ok")
+        self.assertEqual(vt.read_conf()["polish"], "groq")
+        self.assertEqual(self.status()["polish"], "groq")
+
+    def test_invalid_polish_value_is_an_error_and_changes_nothing(self):
+        vt.write_conf({"polish": "deepseek"})
+        for bad in ("polish local", "polish ", "polish DEEPSEEK"):
+            self.assertEqual(self.daemon.handle(bad), "error")
+        self.assertEqual(vt.read_conf(), {"polish": "deepseek"})
 
 
 class StatusJsonTests(SocketBase):
@@ -94,6 +122,54 @@ class StatusJsonTests(SocketBase):
         st = self.status()
         for k in ("state", "mode", "deepseek", "engine"):
             self.assertIn(k, st)
+
+
+class StatusKeysTests(SocketBase):
+    def setUp(self):
+        super().setUp()
+        self.ds_keyfile = os.path.join(os.path.dirname(self.keyfile), "deepseek.key")
+        notes = []
+        for p in (patch.object(vt, "KEYFILE", self.ds_keyfile),
+                  patch.object(vt, "KEY_NOTICES", vt.key_rejection.KeyRejectionNotices()),
+                  patch.object(vt, "KEY_NOTIFIED_MTIME", {}),
+                  patch.object(vt, "log", lambda *a: None),
+                  patch.object(vt, "notify", lambda *a, **k: notes.append(a)),
+                  patch.dict(os.environ, {"GROQ_API_KEY": "gsk_env", "DEEPSEEK_API_KEY": "sk-env"})):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_keys_report_presence_per_vendor_from_the_key_files_only(self):
+        self.assertEqual(self.status()["keys"], {
+            "groq": {"present": False, "from_env": False},
+            "deepseek": {"present": False, "from_env": False}})
+        Path(self.ds_keyfile).write_text("sk-" + "d" * 30 + "\n")
+        keys = self.status()["keys"]
+        self.assertEqual(keys["deepseek"], {"present": True, "from_env": False})
+        self.assertEqual(keys["groq"], {"present": False, "from_env": False})
+        Path(self.keyfile).write_text(SECRET + "\n")
+        Path(self.ds_keyfile).write_text("  \n")
+        keys = self.status()["keys"]
+        self.assertEqual(keys["groq"]["present"], True)
+        self.assertEqual(keys["deepseek"]["present"], False)
+
+    def test_status_never_contains_any_key_text(self):
+        Path(self.keyfile).write_text(SECRET + "\n")
+        Path(self.ds_keyfile).write_text("sk-secretsecretsecret\n")
+        raw = self.daemon.handle("status-json")
+        self.assertNotIn(SECRET[4:], raw)
+        self.assertNotIn("secretsecret", raw)
+
+    def test_rejected_lists_vendors_until_their_key_file_changes(self):
+        Path(self.keyfile).write_text(SECRET + "\n")
+        Path(self.ds_keyfile).write_text("sk-" + "d" * 30 + "\n")
+        self.assertEqual(self.status()["rejected"], [])
+        vt.notify_key_rejected("deepseek", "polish")
+        self.assertEqual(self.status()["rejected"], ["deepseek"])
+        vt.notify_key_rejected("groq", "asr")
+        self.assertEqual(sorted(self.status()["rejected"]), ["deepseek", "groq"])
+        Path(self.ds_keyfile).write_text("sk-" + "e" * 30 + "\n")
+        os.utime(self.ds_keyfile, ns=(1, 1))  # a different mtime, however fast the test runs
+        self.assertEqual(self.status()["rejected"], ["groq"])
 
 
 class LastUtteranceTests(SocketBase):

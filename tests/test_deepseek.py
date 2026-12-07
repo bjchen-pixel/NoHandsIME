@@ -65,5 +65,28 @@ class DeepSeekTests(unittest.TestCase):
         os.unlink(f.name)
 
 
+class DeepSeekKeyLookupTests(unittest.TestCase):
+    def setUp(self):
+        import tempfile
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.key_file = os.path.join(self.temp.name, "deepseek.key")
+        env = {k: v for k, v in os.environ.items() if k != "DEEPSEEK_API_KEY"}
+        env["WHISPERTYPER_NO_CLOUD"] = "0"
+        for patcher in (patch.dict(os.environ, env, clear=True),
+                        patch.object(tp, "KEY_DIR", self.temp.name),
+                        patch.object(tp.subprocess, "run", side_effect=OSError("no keychain in tests"))):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def test_key_changed_between_calls_applies_to_the_next_call(self):
+        with open(self.key_file, "w") as handle:
+            handle.write("sk-old\n")
+        self.assertEqual(tp.get_deepseek_key(), "sk-old")
+        with open(self.key_file, "w") as handle:
+            handle.write("sk-new\n")
+        self.assertEqual(tp.get_deepseek_key(), "sk-new")
+
+
 if __name__ == "__main__":
     unittest.main()

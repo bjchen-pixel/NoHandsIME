@@ -17,7 +17,7 @@ venv/bin/pip install -r mac/requirements.txt
 ./start.sh
 ```
 
-Groq 金鑰存進系統鑰匙圈（服務名稱 `GROQ_API_KEY`），或從選單列圖示的設定視窗輸入。接著照下方〈權限〉開啟麥克風與輔助使用。送字用的輸入法 `WhisperTyperIM` 由 `./build.sh` 安裝、App 啟動時自動註冊，不用手動加入。
+金鑰從選單列圖示的「服務與金鑰…」設定：Groq（辨識＋AI 整理）與 DeepSeek（選用）各一列，貼上後存成 `~/.config/whispertyper/groq.key`／`deepseek.key`（權限 600；貼兩次會自動修正、存完立刻驗證）。也可以自己存進系統鑰匙圈（服務名稱 `GROQ_API_KEY`／`DEEPSEEK_API_KEY`）；兩邊都有時以檔案為準，環境變數又優先於檔案（視窗會提示）。同一個視窗也可以選辨識服務（Groq／本機）和 AI 整理用哪一家。接著照下方〈權限〉開啟麥克風與輔助使用。送字用的輸入法 `WhisperTyperIM` 由 `./build.sh` 安裝、App 啟動時自動註冊，不用手動加入。
 
 ## 編譯
 

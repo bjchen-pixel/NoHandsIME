@@ -555,7 +555,7 @@ kbd {
   <div class="masthead">
     <span class="masthead-brand">NOHANDSIME · 生活工具指南</span>
     <span>給不寫程式的人讀的語音輸入說明書</span>
-    <span>第二版 · 2026-12-05</span>
+    <span>第二版 · 2026-12-07</span>
   </div>
 
   <!-- COVER LEAD -->
@@ -565,7 +565,7 @@ kbd {
       <p class="tagline">不用切輸入法、不用背終端機指令。把繁瑣的安裝交給 AI 助理跑腿，你只要自然說話，讓電腦幫你把口語變成通順好讀的繁體中文。</p>
     </div>
     <aside class="spec-ticket">
-      <div><b>適用平台</b><br>Linux 完整支援 · macOS 14+（Apple Silicon）· Windows 第一版</div>
+      <div><b>適用平台</b><br>Linux 完整支援 · macOS 14+（Apple Silicon）· Windows 10/11</div>
       <div><b>事前準備</b><br>穩定網路 ＋ 免費 Groq 帳號</div>
       <div><b>安裝難度</b><br>複製貼上即可（約 15～30 分鐘）</div>
     </aside>
@@ -720,12 +720,12 @@ kbd {
 - 每一步先用一兩句白話告訴我要做什麼、為什麼，再執行。
 - 需要 sudo 密碼時，讓我自己在終端機輸入。
 - 熱鍵請先問我想用哪個鍵。
-- 不要要求我把 API 金鑰貼到對話裡。金鑰我會在安裝完後，從右上角麥克風圖示的「設定 Groq 金鑰…」自己輸入。
+- 不要要求我把 API 金鑰貼到對話裡。金鑰我會在安裝完後，從右上角麥克風圖示的「服務與金鑰…」自己輸入。
 - 需要登出再登入、或重新開機時，先提醒我存好手邊的工作。
 
 全部做完後執行 bash linux/doctor.sh，全部 ✅ 才算完成；有 ❌ 就照它的提示修好。</pre>
       </div>
-      <p><b>裝好之後怎麼填金鑰</b>：點螢幕右上角的麥克風圖示 →「設定 Groq 金鑰…」→ 貼上金鑰。視窗會當場檢查長度與格式對不對，按下存檔後還會實際連線驗證一次。</p>
+      <p><b>裝好之後怎麼填金鑰</b>：點螢幕右上角的麥克風圖示 →「服務與金鑰…」→ Groq 那一列按「設定…」→ 貼上金鑰。視窗會當場檢查長度與格式對不對，按下存檔後還會實際連線驗證一次，狀態變成「可以使用 ✓」就完成了。</p>
 
       <h3 class="page-break" style="margin-top:0">3.2 macOS 電腦（Apple Silicon，macOS 14 以上）</h3>
       <div class="ai-letter">
@@ -739,7 +739,7 @@ kbd {
 請照 mac/README.md 的〈全新安裝〉一步一步做：
 - 在專案根目錄建好 Python 環境（venv），用 mac/requirements.txt 安裝套件，再用 ./build.sh 編譯、./start.sh 啟動。
 - 每一步先用一兩句白話告訴我要做什麼、為什麼。
-- 不要要求我把 API 金鑰貼到對話裡。要存 Groq 金鑰時，請給我一行指令讓我自己在「終端機」執行，用系統鑰匙圈保存（服務名稱 GROQ_API_KEY）。
+- 不要要求我把 API 金鑰貼到對話裡。金鑰我會在裝好之後，從選單列麥克風圖示的「服務與金鑰…」自己輸入。
 - 需要我在「系統設定」裡授權的地方，告訴我要點哪裡。</pre>
       </div>
 
@@ -767,7 +767,8 @@ kbd {
       </table>
       <p style="font-size:12.6px">※ 日後更新版本如果發現熱鍵突然沒反應，回到「輔助使用」把 WhisperTyper <b>關掉再重新打開</b>就會恢復。</p>
 
-      <p><b>把金鑰收進 Mac 鑰匙圈</b>：AI 助理會給你像下面這一行指令，請<b>你自己在「終端機」裡執行</b>。它會請你貼上金鑰兩次，<b>貼上時畫面上完全不會出現任何字，這是正常的保護設計</b>，貼好直接按 Enter 就行：</p>
+      <p><b>裝好之後怎麼填金鑰</b>：點選單列的麥克風圖示 →「服務與金鑰…」→ Groq 那一列按「設定…」→ 貼上金鑰（只會顯示圓點）。存檔後會實際連線驗證一次，狀態變成「可以使用 ✓」就完成了。</p>
+      <p style="font-size:12.6px">※ 習慣用 Mac 鑰匙圈的人，也可以改在「終端機」親自執行下面這一行（會請你貼上金鑰兩次，<b>貼上時畫面上完全不會出現任何字，這是正常的保護設計</b>）。兩邊都有時，以視窗存的為準。</p>
       <div class="ai-letter self-cmd">
         <div class="ai-letter-head">
           <span>◆ 在「終端機」親自執行（不要貼給 AI）</span>
@@ -775,10 +776,10 @@ kbd {
         </div>
         <pre>security add-generic-password -a "$USER" -s GROQ_API_KEY -w</pre>
       </div>
-      <p>存好之後下一句話立刻就能用，不必重開；以後鑰匙圈都會幫你記住，不用再輸入第二次。</p>
+      <p>存好之後下一句話立刻就能用，不必重開，以後也不用再輸入第二次。</p>
 
-      <h3>3.3 Windows 電腦（第一版）</h3>
-      <p>Windows 版目前還是第一版：語音直接在電腦裡辨識（不用 Groq），AI 整理則搭配 DeepSeek（選用）；新的雲端辨識之後才會跟進。</p>
+      <h3>3.3 Windows 電腦</h3>
+      <p>Windows 版一樣預設把語音送 Groq 雲端辨識（沒有金鑰或斷網時改用電腦裡的模型），AI 整理可選 Groq 或 DeepSeek。金鑰在右下角系統匣麥克風圖示的「服務與金鑰…」設定。目前和 Mac、Linux 的差別是送字方式：Windows 仍用「自動貼上」，遇到少數程式貼不進去時會改跳出文字視窗，文字也已經複製好，按 Ctrl+V 即可。</p>
       <div class="ai-letter">
         <div class="ai-letter-head">
           <span>✦ 複製給 AI 助理（Windows 安裝）</span>
@@ -788,11 +789,11 @@ kbd {
 專案在 https://github.com/bjchen-pixel/NoHandsIME ，請先下載下來。
 
 請照 windows/README.md 做（setup.bat、start.bat），每一步先用一兩句白話告訴我要做什麼。
-如果要用 DeepSeek 金鑰，不要要求我貼到對話裡，我會從系統匣圖示的選單自己設定。</pre>
+不要要求我把 API 金鑰貼到對話裡，我會在裝好之後從系統匣圖示的「服務與金鑰…」自己設定。</pre>
       </div>
 
       <div class="sticky amber">
-        <b>目前的限制說明</b>：這是作者日常自用後開源分享的工具，三個平台的成熟度不同（Mac、Linux 是主力，Windows 仍是第一版）。AI 助理安裝時遇到需要依你電腦調整的地方，會主動停下來問你，照它的建議設定就好。
+        <b>目前的限制說明</b>：這是作者日常自用後開源分享的工具，三個平台的成熟度不同（Mac、Linux 是主力；Windows 功能相同，但送字仍用自動貼上的舊方式）。AI 助理安裝時遇到需要依你電腦調整的地方，會主動停下來問你，照它的建議設定就好。
       </div>
     </div>
   </section>
@@ -934,14 +935,9 @@ kbd {
         </thead>
         <tbody>
           <tr>
-            <td><b>Linux · macOS</b></td>
-            <td>送到 <b>Groq</b> 辨識（斷網或出錯時改用電腦裡的模型）。<br>若想<b>完全不送出</b>：Linux 在選單關掉「語音送雲端辨識」；Mac 請 AI 助理在設定檔加上 <code>asr=local</code>。</td>
-            <td>「AI 整理」模式會送到 Groq 整理；關掉 AI 整理就不送。</td>
-          </tr>
-          <tr>
-            <td><b>Windows</b></td>
-            <td>全程只在自己的電腦裡辨識，不送出。</td>
-            <td>「AI 整理」模式會送到 DeepSeek。</td>
+            <td><b>三個平台相同</b></td>
+            <td>送到 <b>Groq</b> 辨識（斷網或出錯時改用電腦裡的模型）。<br>若想<b>完全不送出</b>：在選單的「服務與金鑰…」把語音辨識選「本機（不送雲端）」。</td>
+            <td>「AI 整理」模式會送到「服務與金鑰…」選的那一家（Groq 或 DeepSeek）整理；改用其他模式就不送。</td>
           </tr>
         </tbody>
       </table>
@@ -968,7 +964,7 @@ kbd {
         </div>
         <div class="qa-card">
           <div class="qa-q">Q3：出字速度怎麼突然變得很慢？</div>
-          <div class="qa-a">可能是斷網或 Groq 暫時不能用，工具自動改用電腦裡的模型了；等網路恢復後就會自動切換回來。</div>
+          <div class="qa-a">可能是斷網或 Groq 暫時不能用，工具自動改用電腦裡的模型了；等網路恢復後就會自動切換回來。如果同時跳出「金鑰被拒絕」的提醒，代表金鑰過期或被撤銷，到 Groq 重開一把，再從選單的「服務與金鑰…」換上即可。</div>
         </div>
         <div class="qa-card">
           <div class="qa-q">Q4：某個專有名詞一直反覆聽錯？</div>
@@ -999,7 +995,7 @@ kbd {
   <!-- COLOPHON -->
   <footer class="colophon">
     <span>NoHandsIME · 使用說明書（溫暖雜誌版）</span>
-    <span>2026-12-05 · 技術細節見專案的 <code>docs/ARCHITECTURE.md</code></span>
+    <span>2026-12-07 · 技術細節見專案的 <code>docs/ARCHITECTURE.md</code></span>
   </footer>
 
 </div>

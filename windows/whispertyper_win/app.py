@@ -15,6 +15,7 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.request
 from ctypes import wintypes
 
 from . import config, gpu, pipeline, winio
@@ -25,15 +26,60 @@ from .output_policy import after_paste, before_paste
 from .recorder import SAMPLE_RATE, Recorder
 from .session import Session, build_reload_command, parse_wait_pid
 
+import key_rejection  # repo-root shared (401/403 notice helper)
+import providers  # repo-root shared (vendor table, key format check and verification)
+import speech_gate  # repo-root shared silence gate
 from text_processing import filter_asr_result  # repo-root shared rules
 
 HOTWORDS = os.environ.get(
     "WHISPERTYPER_HOTWORDS", "VS Code, GitHub, bug, Python, Windows, SSH, Linux, API")
-MODE_LABELS = {"raw": "原文（只轉繁體）", "clean": "本機去贅詞", "ai": "AI 整理（DeepSeek）"}
+MODE_LABELS = {"raw": "原文（只轉繁體）", "clean": "本機去贅詞", "ai": "AI 整理"}
+POLISH_VENDOR_LABELS = {"groq": "Groq Qwen", "deepseek": "DeepSeek"}
+
+
+class ProvidersAdapter:
+    """What the 「服務與金鑰…」 window may do (ui.UI.show_providers). Never holds key text."""
+
+    def __init__(self, app):
+        self.app = app
+        self.verified = {}  # vendor -> True/False/None learned this run
+
+    def state(self):
+        verified = dict(self.verified)
+        for vendor in self.app.rejected_vendors():
+            verified[vendor] = False
+        return {"asr": config.get_asr(), "polish": config.get_polish(),
+                "keys": config.key_status(), "verified": verified}
+
+    def select_asr(self, engine):
+        self.app._set_asr(engine)
+
+    def select_polish(self, engine):
+        self.app._set_polish(engine)
+
+    @staticmethod
+    def validate_key(vendor, raw):
+        return providers.validate_key(vendor, raw)
+
+    def save_and_verify_key(self, vendor, raw, done):
+        name = dict(PROVIDER_NAMES).get(vendor, vendor)
+
+        def finished(verified, message):
+            self.verified[vendor] = verified
+            title = {True: "%s 金鑰已儲存，可以使用" % name, False: "%s 金鑰沒有生效" % name,
+                     None: "%s 金鑰已儲存，尚未驗證" % name}[verified]
+            self.app.notify(title, message)
+            self.app._refresh_tray()
+            done(verified, message)
+        self.app.save_and_verify_key(vendor, raw, finished)
+
+
+PROVIDER_NAMES = (("groq", "Groq"), ("deepseek", "DeepSeek"))
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 RUN_NAME = "WhisperTyper"
 
 log = logging.getLogger("whispertyper")
+SPEECH_DETECTOR = speech_gate.faster_whisper_detector  # patched in tests
 
 
 def _setup_logging():
@@ -93,6 +139,10 @@ class App:
         self.model_error = None
         self.tray = None
         self._warned = set()
+        self.key_notices = key_rejection.KeyRejectionNotices()
+        self._rejected = set()
+        self.spawn = lambda fn: threading.Thread(target=fn, daemon=True).start()
+        self.key_check_opener = urllib.request.urlopen
         self.engine = "載入中…"
         self.hook = winio.KeyboardHook(self._on_key)
 
@@ -155,10 +205,17 @@ class App:
         finally:
             self.model_ready.set()
 
-    def transcribe(self, audio):
+    def _decode_local_segments(self, audio):
+        self.model_ready.wait()
+        if self.model is None:
+            return None
         segments, _info = self.model.transcribe(
             audio, language="zh", beam_size=5, vad_filter=True, hotwords=HOTWORDS,
             condition_on_previous_text=False, no_speech_threshold=0.5, log_prob_threshold=-1.0)
+        return list(segments)
+
+    def transcribe(self, audio):
+        segments = self._decode_local_segments(audio) or []
         decoded = {"segments": [
             {"text": s.text, "avg_logprob": s.avg_logprob, "compression_ratio": s.compression_ratio,
              "no_speech_prob": s.no_speech_prob} for s in segments]}
@@ -237,35 +294,77 @@ class App:
 
     # ----------------------------------------------------------------- worker
     def _work(self, audio):
+        stage = "asr"
         try:
-            self.model_ready.wait()
-            if self.model is None:
-                self.ui.call(self.ui.show_status, None)
-                self.notify("辨識模型無法使用", str(self.model_error))
-                return
             if len(audio) < SAMPLE_RATE * 0.2:
                 self.ui.call(self.ui.show_status, None)
                 self.notify("WhisperTyper", "沒有錄到聲音，請檢查麥克風")
                 return
+            asr_setting = config.get_asr()
+            groq_key = config.get_groq_key() if asr_setting != "local" else None
+            if asr_setting == "local" or not groq_key:
+                self.model_ready.wait()
+                if self.model is None:
+                    self.ui.call(self.ui.show_status, None)
+                    self.notify("辨識模型無法使用", str(self.model_error))
+                    return
+            vocab_path = os.path.join(config.config_dir(), "vocabulary.txt")
             t = time.time()
-            transcript = self.transcribe(audio)
-            log.info("asr %.1fs audio -> %d chars in %.1fs",
-                     len(audio) / SAMPLE_RATE, len(transcript), time.time() - t)
-            if not transcript:
+            asr = pipeline.transcribe(
+                audio, asr=asr_setting, groq_key=groq_key,
+                local_decode=self._decode_local_segments,
+                vocab_path=vocab_path, log=log.info,
+                speech_detector=SPEECH_DETECTOR)
+            asr_elapsed = time.time() - t
+            log.info("%s", pipeline.format_asr_log(len(audio) / SAMPLE_RATE, asr, asr_elapsed))
+            for vendor in asr.key_rejected:
+                self._notify_key_rejected(vendor, "asr")
+            if asr.gate is not None and asr.gate.reason == "detector_error":
+                log.info("%s", pipeline.format_gate_log(asr.gate))  # VAD broken: RMS-only
+            if asr.gate is not None and not asr.gate.send:
+                log.info("%s", pipeline.format_gate_log(asr.gate))
+                self.ui.call(self.ui.show_status, None)
+                self.notify("WhisperTyper", "未偵測到語音")
+                return
+            if asr.engine is None:
+                self.ui.call(self.ui.show_status, None)
+                self.notify("辨識模型無法使用", str(self.model_error or "雲端與本機辨識皆失敗"))
+                return
+            if not asr.text:
                 self.ui.call(self.ui.show_status, None)
                 self.notify("WhisperTyper", "沒有聽到內容")
                 return
             mode = config.get_mode()
+            polish_setting = config.get_polish()
+            polish_info = {}
+            stage = "polish"
             t = time.time()
             text, warning = pipeline.process(
-                transcript, mode, key_provider=config.get_key,
-                deepseek_enabled=config.deepseek_enabled())
-            log.info("mode=%s -> %d chars in %.1fs%s", mode, len(text), time.time() - t,
-                     " (fallback)" if warning else "")
+                asr.text, mode,
+                polish=polish_setting,
+                groq_key_provider=config.get_groq_key,
+                key_provider=config.get_key,
+                deepseek_enabled=config.deepseek_enabled(),
+                vocab=asr.vocab,
+                already_normalized=True,
+                info=polish_info,
+                log=log.info)
+            polish_elapsed = time.time() - t
+            log.info("%s", pipeline.format_polish_log(
+                mode, text, polish_elapsed, polish_info.get("polish_engine", "none"), warning))
+            for vendor in polish_info.get("key_rejected", ()):
+                self._notify_key_rejected(vendor, "polish")
+                warning = None  # the key notice replaces the repeating fallback warning
+            if asr.fallback and not asr.key_rejected:
+                asr_notice = "Groq 雲端辨識未回應，已改用本機辨識。"
+                warning = (asr_notice + " " + warning) if warning else asr_notice
             self.ui.call(self.ui.show_status, None)
             self.output(text, warning)
         except Exception as error:
             log.exception("transcription failed")
+            # A crash after a rejection (e.g. local fallback failing) must not hide the bad key.
+            for vendor in getattr(error, "key_rejected", ()):
+                self._notify_key_rejected(vendor, stage)
             self.ui.call(self.ui.show_status, None)
             self.notify("WhisperTyper 錯誤", str(error))
         finally:
@@ -297,7 +396,7 @@ class App:
 
     # Setup states (no key / DeepSeek off) would repeat on every utterance:
     # tell the user once per run. Transient failures (timeout, odd result) always show.
-    ONCE_PER_RUN = ("找不到 DeepSeek 金鑰", "DeepSeek 已在設定中關閉")
+    ONCE_PER_RUN = ("找不到 DeepSeek 金鑰", "AI 潤飾已在設定中關閉", "找不到 Groq 金鑰")
 
     def _should_warn(self, warning):
         if not warning.startswith(self.ONCE_PER_RUN):
@@ -306,6 +405,13 @@ class App:
             return False
         self._warned.add(warning)
         return True
+
+    def _notify_key_rejected(self, vendor, stage):
+        """Key refused (401/403): tray notice once per vendor per run (reset when the key is saved)."""
+        log.info("%s", key_rejection.log_line(vendor, stage))
+        self._rejected.add(vendor)
+        if self.key_notices.should_notify(vendor):
+            self.notify("WhisperTyper", key_rejection.message(vendor, stage))
 
     # ------------------------------------------------------------------- tray
     def notify(self, title, message):
@@ -339,19 +445,25 @@ class App:
         import pystray
         item, menu = pystray.MenuItem, pystray.Menu
 
+        def mode_label(mode):
+            if mode == "ai":  # the AI mode names the vendor it will use
+                return lambda _i: "AI 整理（%s）" % POLISH_VENDOR_LABELS.get(config.get_polish(), "Groq Qwen")
+            return MODE_LABELS[mode]
+
         def mode_item(mode):
-            return item(MODE_LABELS[mode], lambda _i, _m: self._set_mode(mode),
+            return item(mode_label(mode), lambda _i, _m: self._set_mode(mode),
                         checked=lambda _i: config.get_mode() == mode, radio=True)
 
         return pystray.Icon("WhisperTyper", self._icon_image(), "WhisperTyper · 右 Alt 開始／結束", menu(
             item("右 Alt：開始／結束錄音　Esc：取消", None, enabled=False),
-            item(lambda _i: "辨識引擎：" + self.engine, None, enabled=False),
+            item(lambda _i: "辨識引擎：" + pipeline.describe_active_asr(
+                config.get_asr(), bool(config.get_groq_key()), self.engine), None, enabled=False),
             menu.SEPARATOR,
             mode_item("raw"), mode_item("clean"), mode_item("ai"),
             menu.SEPARATOR,
-            item("允許送到 DeepSeek", lambda _i, _m: self._toggle_deepseek(),
+            item("允許雲端 AI 潤飾", lambda _i, _m: self._toggle_deepseek(),
                  checked=lambda _i: config.deepseek_enabled()),
-            item("設定 DeepSeek 金鑰…", lambda _i, _m: self.ui.call(self.ui.ask_key, self._save_key)),
+            item("服務與金鑰…", lambda _i, _m: self.ui.call(self.ui.show_providers, self.providers_adapter)),
             item("開機自動啟動", lambda _i, _m: self._toggle_autostart(),
                  checked=lambda _i: self._autostart_enabled()),
             item("開啟記錄檔", lambda _i, _m: os.startfile(os.path.join(config.config_dir(), "whispertyper.log"))),
@@ -365,13 +477,76 @@ class App:
         config.set_mode(mode)
         self._refresh_tray()
 
+    def _set_asr(self, engine):
+        config.set_asr(engine)
+        self._refresh_tray()
+
+    def _set_polish(self, engine):
+        config.set_polish(engine)
+        self._refresh_tray()
+
     def _toggle_deepseek(self):
         config.set_deepseek(not config.deepseek_enabled())
         self._refresh_tray()
 
+    def _save_groq_key(self, raw_key):
+        cleaned = "".join((raw_key or "").split())
+        half = len(cleaned) // 2
+        if len(cleaned) % 2 == 0 and cleaned.startswith("gsk_") and cleaned[:half] == cleaned[half:]:
+            cleaned = cleaned[:half]
+        try:
+            config.save_groq_key(cleaned)
+            self._key_saved("groq")
+            self.notify("Groq 金鑰已儲存", "存在 Windows 認證管理員（WhisperTyper）。")
+            self._refresh_tray()
+        except Exception as error:
+            self.notify("金鑰儲存失敗", str(error))
+
+    def _key_saved(self, vendor):
+        """A new key is stored: re-arm the rejection notice and forget the old rejection."""
+        self.key_notices.reset(vendor)
+        self._rejected.discard(vendor)
+
+    @property
+    def providers_adapter(self):
+        # Lazy: tests build App without __init__; the window keeps one adapter per run.
+        if "_providers_adapter" not in self.__dict__:
+            self._providers_adapter = ProvidersAdapter(self)
+        return self._providers_adapter
+
+    def rejected_vendors(self):
+        """Vendors whose key was refused (401/403) this run and not replaced since."""
+        return sorted(self._rejected)
+
+    def save_and_verify_key(self, vendor, raw, done):
+        """Validate, store in Credential Manager, then verify online on a background thread.
+
+        done(verified, message): True / False / None (could not reach the vendor). An invalid or
+        unstorable key calls done(False, message) at once without touching stored state. The key
+        is never logged, notified or put in a message. done may run on a worker thread."""
+        key, message = providers.validate_key(vendor, raw)
+        if key is None:
+            done(False, message)
+            return
+        try:
+            {"groq": config.save_groq_key, "deepseek": config.save_key}[vendor](key)
+        except Exception:
+            log.info("key save failed: %s", vendor)
+            done(False, "金鑰儲存失敗，請再試一次")
+            return
+        self._key_saved(vendor)
+
+        def verify():
+            verified, text = providers.check_key(vendor, key, opener=self.key_check_opener)
+            if verified is False:
+                self._rejected.add(vendor)
+            done(verified, text)
+        self.spawn(verify)
+
     def _save_key(self, key):
         try:
             config.save_key(key)
+            self._key_saved("deepseek")
             self.notify("DeepSeek 金鑰已儲存", "存在 Windows 認證管理員（WhisperTyper）。")
         except Exception as error:
             self.notify("金鑰儲存失敗", str(error))

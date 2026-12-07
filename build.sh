@@ -20,7 +20,7 @@ mkdir -p "$APP_PATH/Contents/MacOS"
 BUILD_BINARY="$(mktemp "$APP_PATH/Contents/MacOS/.WhisperTyper.XXXXXX")"
 trap 'rm -f "$BUILD_BINARY"' EXIT
 xcrun swiftc -O -swift-version 5 -target arm64-apple-macosx14.0 \
-  mac/main.swift mac/SessionPolicy.swift mac/ResultWindow.swift mac/HotkeyPolicy.swift mac/HotkeySettingsWindow.swift mac/IMKCommit.swift mac/IMKBackend.swift \
+  mac/main.swift mac/SessionPolicy.swift mac/ResultWindow.swift mac/HotkeyPolicy.swift mac/HotkeySettingsWindow.swift mac/ProvidersWindow.swift mac/IMKCommit.swift mac/IMKBackend.swift \
   -o "$BUILD_BINARY" -framework Cocoa -framework AVFoundation -framework ApplicationServices -framework Carbon
 mv -f "$BUILD_BINARY" "$APP_PATH/Contents/MacOS/WhisperTyper"
 cp mac/Info.plist "$APP_PATH/Contents/Info.plist"

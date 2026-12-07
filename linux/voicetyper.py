@@ -17,18 +17,24 @@ import socket
 import sys
 import subprocess
 import threading
+import tempfile
 import time
+import urllib.error
 import urllib.request
 
 # Shared ASR filtering is used by Windows and macOS too.
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import cloud_asr
 import cloud_polish
+import key_rejection
 import pipeline
+import speech_gate
 import vocabulary
-from text_processing import filter_asr_result, to_traditional
+from text_processing import DEEPSEEK_REJECTED_WARNING, filter_asr_result, to_traditional
 from delivery_policy import can_auto_paste
 from recording_archive import RecordingArchive, archive_settings
+
+SPEECH_DETECTOR = speech_gate.faster_whisper_detector  # patched in tests
 
 HOME = os.path.expanduser("~")
 MODEL_DIR = os.environ.get("VOICETYPER_MODEL", "")
@@ -64,11 +70,11 @@ CONTAINER_ROLES = frozenset({
 })
 
 
-def notify(title, body="", timeout=2000, urgency="normal"):
+def notify(title, body="", timeout=2000, urgency="normal", sync_id="voicetyper"):
     try:
         subprocess.Popen(
             ["notify-send", "-a", "VoiceTyper", "-u", urgency, "-t", str(timeout),
-             "-h", "string:x-canonical-private-synchronous:voicetyper", title, body],
+             "-h", "string:x-canonical-private-synchronous:" + sync_id, title, body],
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         )
     except Exception:
@@ -77,6 +83,43 @@ def notify(title, body="", timeout=2000, urgency="normal"):
 
 def log(*a):
     print(time.strftime("%H:%M:%S"), *a, flush=True)
+
+
+# 金鑰被拒絕（401/403）：每家每次開程式只提醒一次；換了金鑰檔（mtime 變了）就重新計算。
+KEY_NOTICES = key_rejection.KeyRejectionNotices()
+KEY_NOTIFIED_MTIME = {}
+
+
+def _key_mtime(vendor):
+    path = {"groq": GROQ_KEYFILE, "deepseek": KEYFILE}.get(vendor)
+    try:
+        return os.stat(path).st_mtime_ns
+    except (OSError, TypeError):
+        return None
+
+
+def notify_key_rejected(vendor, stage):
+    """Log ids only; show one critical notice (passes Do Not Disturb) per vendor per run."""
+    log(key_rejection.log_line(vendor, stage))
+    mtime = _key_mtime(vendor)
+    if KEY_NOTIFIED_MTIME.get(vendor) != mtime:
+        KEY_NOTICES.reset(vendor)  # the key file changed since the last notice
+    if not KEY_NOTICES.should_notify(vendor):
+        return
+    KEY_NOTIFIED_MTIME[vendor] = mtime
+    notify("VoiceTyper", key_rejection.message(vendor, stage), timeout=0,
+           urgency="critical", sync_id="voicetyper-key")
+
+
+def key_status():
+    """Booleans only. The daemon reads each key from its key file alone (no env var), so
+    from_env is always False; a vendor is "rejected" until its key file changes."""
+    paths = {"groq": GROQ_KEYFILE, "deepseek": KEYFILE}
+    keys = {vendor: {"present": bool(cloud_asr.read_key(path)), "from_env": False}
+            for vendor, path in paths.items()}
+    rejected = [vendor for vendor in paths
+                if vendor in KEY_NOTIFIED_MTIME and KEY_NOTIFIED_MTIME[vendor] == _key_mtime(vendor)]
+    return keys, rejected
 
 
 def collect_atspi_focus(only_pid=None):
@@ -265,10 +308,50 @@ def write_conf(values):
     os.replace(temporary, CONF)
 
 
+def update_conf(updates):
+    """Set the given keys in place: other lines and comments stay, the first line of a key is
+    replaced, later duplicates are dropped, missing keys are appended, file mode is kept."""
+    try:
+        with open(CONF, encoding="utf-8") as handle:
+            lines = handle.read().splitlines()
+    except OSError:
+        lines = []
+    result, done = [], set()
+    for line in lines:
+        body = line.split("#", 1)[0]
+        key = body.split("=", 1)[0].strip() if "=" in body else None
+        if key in updates:
+            if key not in done:
+                result.append("%s=%s" % (key, updates[key]))
+                done.add(key)
+            continue
+        result.append(line)
+    for key, value in updates.items():
+        if key not in done:
+            result.append("%s=%s" % (key, value))
+    try:
+        mode = os.stat(CONF).st_mode & 0o777
+    except OSError:
+        mode = None
+    directory = os.path.dirname(os.path.abspath(CONF))
+    os.makedirs(directory, exist_ok=True)
+    fd, temporary = tempfile.mkstemp(dir=directory, prefix=".conf.")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write("\n".join(result) + "\n")
+        if mode is not None:
+            os.chmod(temporary, mode)
+        os.replace(temporary, CONF)
+    except BaseException:
+        try:
+            os.remove(temporary)
+        except OSError:
+            pass
+        raise
+
+
 def set_ai(on):
-    values = read_conf()
-    values.update(ai_cleanup="on" if on else "off", deepseek="on" if on else "off")
-    write_conf(values)
+    update_conf({"ai_cleanup": "on" if on else "off", "deepseek": "on" if on else "off"})
 
 
 def get_mode():
@@ -279,9 +362,7 @@ def get_mode():
 def set_mode(mode):
     if mode not in {"raw", "clean", "ai"}:
         raise ValueError("unknown mode")
-    values = read_conf()
-    values["mode"] = mode
-    write_conf(values)
+    update_conf({"mode": mode})
 
 
 def polish_provider():
@@ -296,7 +377,7 @@ def process_text(text, mode, normalize, vocab=None, info=None):
     disabled = None
     if mode == "ai" and len(text.strip()) >= 3:
         if not ai_enabled():
-            disabled = "DeepSeek 已在設定中關閉，只做規則整理。"
+            disabled = "AI 潤飾已在設定中關閉，只做規則整理。"
         elif polish_provider() == "groq":
             polishers = [pipeline.GroqPolisher(lambda: cloud_asr.read_key(GROQ_KEYFILE), log=log)]
         else:
@@ -304,6 +385,7 @@ def process_text(text, mode, normalize, vocab=None, info=None):
     result = pipeline.process(text, mode, polishers=polishers, normalize=normalize, vocab=vocab,
                               clean=clean_filler_words, disabled_warning=disabled)
     info["polish_engine"] = result.polish_engine
+    info["key_rejected"] = result.key_rejected
     return result.text, result.warning
 
 
@@ -323,7 +405,7 @@ def ai_clean(text):
     if len(text.strip()) < 3:
         return text, None
     if not ai_enabled():
-        return text, "DeepSeek 已在設定中關閉，只做規則整理。"
+        return text, "AI 潤飾已在設定中關閉，只做規則整理。"
     try:
         with open(KEYFILE, encoding="utf-8") as handle:
             key = handle.read().strip()
@@ -351,6 +433,11 @@ def ai_clean(text):
             out = json.loads(response.read().decode())["choices"][0]["message"]["content"].strip()
         problem = deepseek_problem(text, out)
         return (text, problem) if problem else (out, None)
+    except urllib.error.HTTPError as e:
+        log("ai_clean failed: HTTP %d" % e.code)
+        if e.code in (401, 403):
+            return text, DEEPSEEK_REJECTED_WARNING
+        return text, "DeepSeek 未回應，已改用規則整理。"
     except Exception as e:
         log("ai_clean failed:", type(e).__name__)
         return text, "DeepSeek 未回應，已改用規則整理。"
@@ -567,7 +654,8 @@ class Daemon:
     def normalize(self, text):
         if not text:
             return text
-        return fix_punct(to_traditional(text))
+        keep = getattr(getattr(self, "last_vocab", None), "keep_words", ())
+        return fix_punct(to_traditional(text, extra_keep=keep))
 
     # ---- recording ----
     def start(self):
@@ -627,6 +715,23 @@ class Daemon:
 
     def transcribe(self, path):
         self.last_corrections = []
+        self.last_no_speech = False
+        try:
+            audio = self.load_audio(path)
+        except Exception:
+            audio = path
+        if isinstance(audio, str):
+            log("speech gate skipped (audio not loadable as 16k mono wav)")
+        else:
+            gate = speech_gate.check_speech(audio, detector=SPEECH_DETECTOR)
+            if not gate.send:
+                self.last_no_speech = True
+                log("speech gate blocked | reason=%s rms=%.4f segments=%d"
+                    % (gate.reason, gate.rms, gate.segments))
+                return ""
+            if gate.reason == "detector_error":  # VAD broken: degraded to RMS-only
+                log("speech gate passed | reason=%s rms=%.4f segments=%d"
+                    % (gate.reason, gate.rms, gate.segments))
         loaded = vocabulary.load_vocabulary(VOCAB_PATH, log=log)  # fresh each time: edits apply next utterance
         vocab = pipeline.vocab_or_builtin(loaded)
         self.last_vocab = vocab
@@ -656,6 +761,7 @@ class Daemon:
         self.last_corrections = result.corrections_applied
         self.last_asr_engine = result.engine
         self.last_asr_fallback = result.fallback
+        self.last_key_rejected = result.key_rejected
         if result.engine != "local":
             self.last_decode = {
                 "audio": 0.0, "speech": 0.0, "segments": len((result.raw or {}).get("segments") or []),
@@ -695,22 +801,33 @@ class Daemon:
         self.last_asr_fallback = False
         self.last_corrections = []
         self.last_vocab = None
+        self.last_key_rejected = ()
         polish_info = {"polish_engine": "none"}
         asr_text = final_text = ""
         mode = get_mode()
+        stage = "asr"
         try:
             t = time.time()
             text = asr_text = self.transcribe(WAV)
             timing["asr"] = time.time() - t
+            for vendor in self.last_key_rejected:
+                notify_key_rejected(vendor, "asr")
             log("transcribed chars=%d elapsed=%.1fs" % (len(text), timing["asr"]))
             if not text:
+                if getattr(self, "last_no_speech", False):
+                    result = "no_speech"
+                    notify("VoiceTyper", "未偵測到語音", timeout=1500)
+                    return
                 result = "empty"
                 notify("VoiceTyper", "沒有聽到內容", timeout=1500)
                 return
+            stage = "polish"
             t = time.time()
             text, warning = process_text(text, mode, self.normalize,
                                          vocab=self.last_vocab, info=polish_info)
             final_text = text
+            for vendor in polish_info.get("key_rejected", ()):
+                notify_key_rejected(vendor, "polish")
             timing["polish"] = time.time() - t
             log("processed mode=%s chars=%d elapsed=%.1fs" % (mode, len(text), timing["polish"]))
             t = time.time()
@@ -718,6 +835,9 @@ class Daemon:
             timing["deliver"] = time.time() - t
         except Exception as e:
             log("error", repr(e))
+            # A crash after a rejection (e.g. local fallback failing) must not hide the bad key.
+            for vendor in getattr(e, "key_rejected", ()):
+                notify_key_rejected(vendor, stage)
             notify("VoiceTyper 錯誤", str(e), timeout=5000, urgency="critical")
         finally:
             d = self.last_decode
@@ -930,17 +1050,21 @@ class Daemon:
             elif cmd == "status-json":
                 asr = "local" if read_conf().get("asr", "groq").lower() == "local" else "groq"
                 has_key = bool(cloud_asr.read_key(GROQ_KEYFILE))
+                keys, rejected = key_status()
                 engine = ("Groq " + cloud_asr.DEFAULT_MODEL + "（雲端）"
                           if asr == "groq" and has_key else "small · CPU int8（本機）")
                 return json.dumps({"state": self.state, "mode": get_mode(), "deepseek": ai_enabled(),
                                    "engine": engine, "asr": asr, "polish": polish_provider(),
-                                   "groq_key": has_key, "last": self.last_summary})
+                                   "groq_key": has_key, "keys": keys, "rejected": rejected,
+                                   "last": self.last_summary})
             elif cmd.startswith("asr "):
                 if cmd[4:] not in ("groq", "local"):
                     return "error"
-                values = read_conf()
-                values["asr"] = cmd[4:]
-                write_conf(values)
+                update_conf({"asr": cmd[4:]})
+            elif cmd.startswith("polish "):
+                if cmd[7:] not in ("groq", "deepseek"):
+                    return "error"
+                update_conf({"polish": cmd[7:]})
             elif cmd.startswith("mode "):
                 set_mode(cmd[5:])
                 return "mode=" + get_mode()
@@ -949,7 +1073,7 @@ class Daemon:
                 set_ai(on)
                 notify(
                     "VoiceTyper AI 修正：" + ("開啟" if on else "關閉"),
-                    "會用 DeepSeek 去除贅詞、處理改口" if on else "只輸出原始辨識文字",
+                    "會用 AI 去除贅詞、處理改口" if on else "只輸出原始辨識文字",
                     timeout=2500,
                 )
                 return "ai=" + ("on" if on else "off")

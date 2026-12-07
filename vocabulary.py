@@ -3,9 +3,11 @@ import math
 import re
 from collections import namedtuple
 
-Vocabulary = namedtuple("Vocabulary", "words groups corrections problems")
+Vocabulary = namedtuple(
+    "Vocabulary", "words groups corrections problems keep_words", defaults=((),)
+)
 
-_SECTIONS = ("常用詞", "易混淆詞組", "固定改正")
+_SECTIONS = ("常用詞", "易混淆詞組", "固定改正", "保持原樣")
 
 
 _NOTE = re.compile(r"^(.*?)\s*[（(]([^）)]*)[）)]$")
@@ -23,7 +25,7 @@ def _split_note(part):
 
 
 def parse_vocabulary(text):
-    words, groups, corrections, problems = [], [], [], []
+    words, groups, corrections, problems, keep_words = [], [], [], [], []
     raw_corrections = []
     section = None
     for number, raw in enumerate(text.splitlines(), 1):
@@ -54,6 +56,11 @@ def parse_vocabulary(text):
                 continue
             wrong, right = line.split("=>", 1)
             raw_corrections.append((number, wrong.strip(), _COUNT.sub("", right).strip()))
+        elif section == "保持原樣":
+            if len(line) < 2:
+                problems.append("line %d: keep-word must be at least 2 characters: %s" % (number, line))
+            elif line not in keep_words:
+                keep_words.append(line)
     protected = set(words) | {term for group in groups for term, _ in group}
     for number, wrong, right in raw_corrections:
         if not wrong or not right:
@@ -64,7 +71,7 @@ def parse_vocabulary(text):
             problems.append("line %d: %s is a listed word, never auto-replaced" % (number, wrong))
         else:
             corrections.append((wrong, right))
-    return Vocabulary(words, groups, corrections, problems)
+    return Vocabulary(words, groups, corrections, problems, keep_words)
 
 
 def load_vocabulary(path, log=None):

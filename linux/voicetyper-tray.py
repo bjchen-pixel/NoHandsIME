@@ -16,10 +16,12 @@ from gi.repository import Gtk, GLib, AyatanaAppIndicator3 as Indicator
 ROOT = Path(__file__).resolve().parent
 sys.path.append(str(ROOT.parent))  # repo checkout: shared modules live one level up
 import cloud_asr  # noqa: E402  (installed next to this file by install-ui.sh)
+import providers  # noqa: E402
 
 CONFIG_DIR = Path.home() / ".config/voicetyper"
 VOCAB_PATH = CONFIG_DIR / "vocabulary.txt"
 GROQ_KEY_PATH = CONFIG_DIR / "groq.key"
+KEY_VENDORS = (("groq", "Groq"), ("deepseek", "DeepSeek"))
 VOCAB_TEMPLATE = """# 常用詞
 # 一行一個，越容易被聽錯的放越前面（辨識提示只取最前面約 16 個）
 
@@ -28,6 +30,9 @@ VOCAB_TEMPLATE = """# 常用詞
 
 # 固定改正
 # 例：CyberGPD => ChatGPT（只放錯字在別處不可能正確的）
+
+# 保持原樣
+# 例：游錫堃（已是正確繁體、但簡轉繁會誤改的詞，一行一個，至少 2 個字）
 """
 SOCK = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "voicetyper.sock")
 LABELS = {"idle": "待命", "recording": "錄音中", "busy": "辨識中", "offline": "服務啟動中"}
@@ -62,11 +67,123 @@ def resolve_repo_dir(installed_root=ROOT):
     return None
 
 
+def key_status_text(present, verified):
+    """Spec §2: 尚未設定／尚未驗證／可以使用／被拒絕."""
+    if not present:
+        return "尚未設定"
+    return {True: "可以使用 ✓", False: "被拒絕，請到後台重新產生"}.get(verified, "尚未驗證")
+
+
+class ProvidersWindow(Gtk.Window):
+    """「服務與金鑰…」 (docs/v2/PROVIDERS-SPEC.md). Choices apply at once; keys go through ask_key."""
+
+    def __init__(self, tray):
+        super().__init__(title="WhisperTyper · 服務與金鑰")
+        self.tray = tray
+        self.syncing = False
+        self.set_default_size(480, -1)
+        self.set_border_width(18)
+        self.connect("delete-event", self.on_close)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        self.add(box)
+
+        def header(text):
+            label = Gtk.Label(xalign=0)
+            label.set_markup("<b>%s</b>" % text)
+            box.pack_start(label, False, False, 4)
+
+        def note(text):
+            label = Gtk.Label(label=text, xalign=0)
+            label.set_line_wrap(True)
+            label.set_max_width_chars(60)
+            label.get_style_context().add_class("dim-label")
+            box.pack_start(label, False, False, 0)
+            return label
+
+        def radio_row(group, text):
+            row = Gtk.Box(spacing=10, margin_start=16)
+            button = Gtk.RadioButton.new_with_label_from_widget(group, text)
+            warn = Gtk.Label(xalign=0)
+            row.pack_start(button, False, False, 0)
+            row.pack_start(warn, False, False, 0)
+            box.pack_start(row, False, False, 0)
+            return button, warn
+
+        header("語音辨識")
+        self.asr_groq, self.asr_warn = radio_row(None, "Groq（雲端，較準）")
+        self.asr_local, _ = radio_row(self.asr_groq, "本機（不送雲端）")
+        header("AI 整理用哪一家")
+        note("只在潤飾模式選「AI 整理」時使用；要不要用 AI 仍由選單的潤飾模式決定。")
+        self.polish_groq, self.polish_groq_warn = radio_row(None, "Groq Qwen")
+        self.polish_deepseek, self.polish_deepseek_warn = radio_row(self.polish_groq, "DeepSeek")
+        for button, command in ((self.asr_groq, "asr groq"), (self.asr_local, "asr local"),
+                                (self.polish_groq, "polish groq"), (self.polish_deepseek, "polish deepseek")):
+            button.connect("toggled", self.on_choice, command)
+
+        header("金鑰")
+        note("金鑰依廠商存放：Groq 一把同時給辨識與 AI 整理用。只存在這台電腦（~/.config/voicetyper/，權限 600），不會顯示或寫進紀錄。")
+        self.key_rows = {}
+        for vendor, name in KEY_VENDORS:
+            row = Gtk.Box(spacing=10, margin_start=16)
+            label = Gtk.Label(label=name, xalign=0)
+            label.set_size_request(90, -1)
+            status = Gtk.Label(label="尚未設定", xalign=0)
+            status.set_size_request(220, -1)
+            button = Gtk.Button(label="設定…")
+            button.connect("clicked", lambda _b, v=vendor: self.tray.ask_key(v, parent=self))
+            for widget, expand in ((label, False), (status, True), (button, False)):
+                row.pack_start(widget, expand, expand, 0)
+            box.pack_start(row, False, False, 0)
+            env = note("")
+            env.set_margin_start(16)
+            env.set_no_show_all(True)
+            self.key_rows[vendor] = (status, button, env)
+
+        close = Gtk.Button(label="關閉")
+        close.connect("clicked", lambda *_: self.hide())
+        bottom = Gtk.Box()
+        bottom.pack_end(close, False, False, 0)
+        box.pack_start(bottom, False, False, 8)
+        box.show_all()
+
+    def on_close(self, *_):
+        self.hide()
+        return True  # keep the window object; reopened from the menu
+
+    def on_choice(self, button, command):
+        if not self.syncing and button.get_active():
+            self.tray.command(command)
+
+    def update(self, data, verified):
+        self.syncing = True
+        asr = data.get("asr", "groq")
+        polish = data.get("polish", "groq")
+        (self.asr_local if asr == "local" else self.asr_groq).set_active(True)
+        (self.polish_deepseek if polish == "deepseek" else self.polish_groq).set_active(True)
+        keys = data.get("keys") or {}
+        groq = keys.get("groq", {}).get("present", bool(data.get("groq_key")))
+        deepseek = keys.get("deepseek", {}).get("present", False)
+        self.asr_warn.set_text("" if groq else "⚠ 尚未設定金鑰，會改用本機辨識")
+        self.polish_groq_warn.set_text("" if groq else "⚠ 尚未設定金鑰")
+        self.polish_deepseek_warn.set_text("" if deepseek else "⚠ 尚未設定金鑰")
+        for vendor, name in KEY_VENDORS:
+            info = keys.get(vendor, {})
+            present = info.get("present", groq if vendor == "groq" else False)
+            status, button, env = self.key_rows[vendor]
+            status.set_text(key_status_text(present, verified.get(vendor)))
+            button.set_label("更換…" if present else "設定…")
+            env.set_text("目前使用環境變數的 %s 金鑰，在這裡更換不會生效。" % name)
+            env.set_visible(bool(info.get("from_env")))
+        self.syncing = False
+
+
 class Tray:
     def __init__(self):
         self.pending = False
         self.syncing = False
         self.data = {}
+        self.key_verified = {}      # vendor -> True/False/None learned this run (never the key)
+        self.providers_window = None
         self.indicator = Indicator.Indicator.new(
             "whispertyper", str(ROOT / "icons/idle.svg"), Indicator.IndicatorCategory.APPLICATION_STATUS)
         self.indicator.set_title("WhisperTyper")
@@ -90,14 +207,11 @@ class Tray:
             self.mode_items[mode] = item
             self.menu.append(item)
         self.separator()
-        self.cloud_asr = Gtk.CheckMenuItem(label="語音送雲端辨識（Groq）")
-        self.cloud_asr.connect("toggled", self.asr_changed)
-        self.menu.append(self.cloud_asr)
         self.ai = Gtk.CheckMenuItem(label="允許 AI 潤飾（Groq）")
         self.ai.connect("toggled", lambda *_: None if self.syncing else self.command("ai"))
         self.menu.append(self.ai)
         self.item("自訂詞彙…", self.open_vocabulary)
-        self.item("設定 Groq 金鑰…", self.ask_key)
+        self.item("服務與金鑰…", self.show_providers)
         self.autostart = Gtk.CheckMenuItem(label="登入後自動啟動")
         self.autostart.set_active(self.autostart_enabled())
         self.autostart.connect("toggled", self.change_autostart)
@@ -194,7 +308,14 @@ class Tray:
         self.sync_toggle(self.ai, data.get("deepseek", False))
         polish = "DeepSeek" if data.get("polish") == "deepseek" else "Groq"
         self.apply("ai_label", "允許 AI 潤飾（%s）" % polish, self.ai.set_label)
-        self.sync_toggle(self.cloud_asr, data.get("asr", "groq") != "local")
+        self.apply("ai_mode_label", "AI 整理（%s）" % ("DeepSeek" if data.get("polish") == "deepseek" else "Groq Qwen"),
+                   self.mode_items["ai"].set_label)
+        verified = self.__dict__.setdefault("key_verified", {})
+        for vendor in data.get("rejected") or ():
+            verified[vendor] = False
+        window = self.__dict__.get("providers_window")
+        if window is not None:
+            window.update(data, verified)
         self.syncing = False
         return False
 
@@ -209,9 +330,12 @@ class Tray:
         return "%.1f 秒（辨識 %s · 潤飾 %s）" % (
             last.get("total", 0.0), engines.get(asr, asr or "?"), engines.get(polish, polish or "?"))
 
-    def asr_changed(self, item):
-        if not self.syncing:
-            self.command("asr " + ("groq" if item.get_active() else "local"))
+    def show_providers(self, *_):
+        if self.providers_window is None:
+            self.providers_window = ProvidersWindow(self)
+        self.providers_window.update(self.data, self.key_verified)
+        self.providers_window.present()
+        self.poll()
 
     def open_vocabulary(self, *_):
         try:
@@ -241,8 +365,9 @@ class Tray:
         if result.returncode:
             subprocess.run(["notify-send", "WhisperTyper", "無法變更自動啟動設定。"])
 
-    def ask_key(self, *_):
-        dialog = Gtk.Dialog(title="WhisperTyper · Groq 金鑰")
+    def ask_key(self, vendor="groq", parent=None):
+        name = dict(KEY_VENDORS)[vendor]
+        dialog = Gtk.Dialog(title="WhisperTyper · %s 金鑰" % name, transient_for=parent, modal=parent is not None)
         dialog.add_buttons("取消", Gtk.ResponseType.CANCEL, "儲存並驗證", Gtk.ResponseType.OK)
         dialog.set_default_size(460, -1)
         save_button = dialog.get_widget_for_response(Gtk.ResponseType.OK)
@@ -250,7 +375,7 @@ class Tray:
         content = dialog.get_content_area()
         content.set_border_width(16)
         content.set_spacing(10)
-        content.add(Gtk.Label(label="貼上 Groq API Key（只存在這台電腦，權限 600）：", xalign=0))
+        content.add(Gtk.Label(label="貼上 %s API Key（只存在這台電腦，權限 600）：" % name, xalign=0))
         entry = Gtk.Entry()
         entry.set_visibility(False)          # shows ● per character, never the text
         entry.set_invisible_char("●")
@@ -263,7 +388,7 @@ class Tray:
         state = {"key": None}
 
         def changed(*_):
-            key, message = cloud_asr.validate_groq_key(entry.get_text())
+            key, message = providers.validate_key(vendor, entry.get_text())
             state["key"] = key
             feedback.set_text(message)
             save_button.set_sensitive(key is not None)
@@ -277,14 +402,16 @@ class Tray:
         if response != Gtk.ResponseType.OK or not key:
             return
         try:
-            cloud_asr.save_key(str(GROQ_KEY_PATH), key)
+            cloud_asr.save_key(str(CONFIG_DIR / ("%s.key" % vendor)), key)
         except OSError:
-            subprocess.run(["notify-send", "WhisperTyper", "無法儲存 Groq 金鑰。"])
+            subprocess.run(["notify-send", "WhisperTyper", "無法儲存 %s 金鑰。" % name])
             return
+        self.key_verified.pop(vendor, None)
 
         def verify():
-            ok, message = cloud_asr.check_groq_key(key)
-            subprocess.run(["notify-send", "WhisperTyper", "Groq 金鑰已儲存。" + message])
+            ok, message = providers.check_key(vendor, key)
+            self.key_verified[vendor] = ok
+            subprocess.run(["notify-send", "WhisperTyper", "%s 金鑰已儲存。%s" % (name, message)])
             GLib.idle_add(lambda: (self.poll(), False)[1])
 
         threading.Thread(target=verify, daemon=True).start()

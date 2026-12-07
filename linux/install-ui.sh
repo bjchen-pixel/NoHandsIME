@@ -10,14 +10,14 @@ export GI_TYPELIB_PATH="$target_dir/runtime/usr/lib/x86_64-linux-gnu/girepositor
 "$python_bin" -c 'import gi; gi.require_version("Gtk", "3.0"); gi.require_version("AyatanaAppIndicator3", "0.1")'
 backup_dir="$target_dir/.backups/ui-$(date +%Y%m%d-%H%M%S)"
 mkdir -p "$backup_dir" "$target_dir/icons" "$HOME/.config/systemd/user" "$HOME/.local/share/applications"
-for name in voicetyper.py voicetyper-tray.py ibus_commit.py ibus_backend.py reload.sh text_processing.py delivery_policy.py recording_archive.py cloud_asr.py vocabulary.py cloud_polish.py pipeline.py README.md; do
+for name in voicetyper.py voicetyper-tray.py ibus_commit.py ibus_backend.py reload.sh text_processing.py delivery_policy.py recording_archive.py cloud_asr.py vocabulary.py cloud_polish.py pipeline.py speech_gate.py key_rejection.py providers.py README.md; do
   if test -f "$target_dir/$name"; then cp -p "$target_dir/$name" "$backup_dir/$name"; fi
 done
 printf '%s\n' "$repo_dir" > "$target_dir/source_dir"
 cp "$source_dir/voicetyper.py" "$source_dir/voicetyper-tray.py" "$source_dir/ibus_commit.py" "$source_dir/ibus_backend.py" "$source_dir/reload.sh" "$target_dir/"
 chmod +x "$target_dir/reload.sh"
 cp "$source_dir/../text_processing.py" "$source_dir/README.md" "$target_dir/"
-cp "$source_dir/../delivery_policy.py" "$source_dir/../recording_archive.py" "$source_dir/../cloud_asr.py" "$source_dir/../vocabulary.py" "$source_dir/../cloud_polish.py" "$source_dir/../pipeline.py" "$target_dir/"
+cp "$source_dir/../delivery_policy.py" "$source_dir/../recording_archive.py" "$source_dir/../cloud_asr.py" "$source_dir/../vocabulary.py" "$source_dir/../cloud_polish.py" "$source_dir/../pipeline.py" "$source_dir/../speech_gate.py" "$source_dir/../key_rejection.py" "$source_dir/../providers.py" "$target_dir/"
 cp "$source_dir"/icons/*.svg "$target_dir/icons/"
 cp "$source_dir/voicetyper-tray.service" "$HOME/.config/systemd/user/"
 # IBus 送字：服務停止時 ibus-daemon 會清空全域引擎，停止後補回使用者原本的引擎。

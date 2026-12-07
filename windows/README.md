@@ -1,8 +1,8 @@
 # WhisperTyper · Windows
 
-> **現況（2026-12-05）**：仍是第一版（本機辨識＋DeepSeek，送字是「查焦點＋模擬 Ctrl+V」），尚未接 Groq 與詞彙檔，也還不會在當掉後自動重開。跟進方向見 [docs/PLATFORMS.md](../docs/PLATFORMS.md)；檔案位置總覽見 [docs/ARCHITECTURE.md](../docs/ARCHITECTURE.md)。
+> **現況（2026-12-07）**：辨識預設走 Groq 雲端（沒有金鑰或連不上時改用本機），AI 整理可選 Groq Qwen 或 DeepSeek，支援詞彙檔；送字仍是舊路線「查焦點＋模擬 Ctrl+V」（系統輸入法版尚未做）。跟進方向見 [docs/PLATFORMS.md](../docs/PLATFORMS.md)；檔案位置總覽見 [docs/ARCHITECTURE.md](../docs/ARCHITECTURE.md)。
 
-按**右邊 Alt** 開始錄音，再按一次結束 → 本機辨識 →（可選）DeepSeek 整理 → 有游標就貼上，沒有就複製並跳出文字視窗。
+按**右邊 Alt** 開始錄音，再按一次結束 → 辨識（Groq 雲端或本機）→（可選）AI 整理 → 有游標就貼上，沒有就複製並跳出文字視窗。
 行為對齊 [`../shared/RULES.md`](../shared/RULES.md)。
 
 ## 安裝（第一次）
@@ -15,7 +15,7 @@ setup.bat
 start.bat
 ```
 
-第一次啟動會下載辨識模型到 Hugging Face 快取，之後離線可用：
+第一次啟動會下載本機辨識模型到 Hugging Face 快取（沒有 Groq 金鑰、選了「本機」或連不上 Groq 時使用），之後離線可用：
 
 | 電腦 | 辨識引擎 | 模型下載 | 36 秒語音辨識時間（RTX 3050 筆電實測） |
 |------|----------|----------|------|
@@ -39,8 +39,10 @@ start.bat
 - 右 Alt 搭配其他鍵（AltGr 組合）照常傳給系統，不會觸發錄音。
 - 結果**一律留在剪貼簿**，之後可以再 Ctrl+V。
 - 沒有可編輯欄位、密碼欄位、或貼上失敗時：跳出文字視窗（文字已複製）。
+- 錄音裡沒有人聲（太小聲或只有環境聲）時不送辨識、不出字，避免雲端辨識對靜音吐出「謝謝觀看」之類的字幕幻覺。
+- 金鑰在使用中被拒絕（過期、被撤銷）時跳通知，提醒到「服務與金鑰…」更換；這一句照規則退回本機辨識或規則整理。
 
-系統匣圖示：藍＝待命、紅＝錄音中、黃＝辨識中。右鍵選單可切換模式、開關 DeepSeek、設定金鑰、開機自動啟動、看記錄檔。
+系統匣圖示：藍＝待命、紅＝錄音中、黃＝辨識中。右鍵選單可切換模式、開關「允許雲端 AI 潤飾」、開「服務與金鑰…」視窗、開機自動啟動、看記錄檔。
 
 ## 模式
 
@@ -48,22 +50,29 @@ start.bat
 |------|------|
 | 原文 | 辨識結果轉台灣繁體＋全形標點 |
 | 本機去贅詞 | 再刪掉「嗯、呃、那個…」 |
-| AI 整理（預設） | DeepSeek 去贅詞、處理改口；失敗、逾時或沒金鑰時自動退回「本機去贅詞」 |
+| AI 整理（預設） | 用「服務與金鑰…」選的廠商（Groq Qwen 或 DeepSeek）去贅詞、處理改口；失敗、逾時或沒金鑰時自動退回「本機去贅詞」 |
 
-## DeepSeek 金鑰（每位使用者自己設定）
+## 服務與金鑰（每位使用者自己設定）
 
-讀取順序：
+系統匣右鍵 →「服務與金鑰…」開一個視窗：
 
-1. 環境變數 `DEEPSEEK_API_KEY`
-2. 檔案 `%APPDATA%\WhisperTyper\deepseek.key`
-3. Windows 認證管理員（系統匣 →「設定 DeepSeek 金鑰…」會存在這裡，名稱 `WhisperTyper`）
+- **語音辨識**：Groq（雲端，較準）或本機（不送雲端）。
+- **AI 整理用哪一家**：Groq Qwen 或 DeepSeek。要不要用 AI 仍由上面的模式決定。
+- **金鑰**：Groq、DeepSeek 各一列，顯示「尚未設定／尚未驗證／可以使用／被拒絕」，按「設定…」輸入（只顯示圓點），存檔後在背景驗證。Groq 一把金鑰同時給辨識與 AI 整理用。
 
-只有「AI 整理」模式且「允許送到 DeepSeek」打勾時，**辨識後的文字**（不含錄音）才會送出。取消勾選就完全離線。
+金鑰讀取順序（兩家相同）：
+
+1. 環境變數 `GROQ_API_KEY`／`DEEPSEEK_API_KEY`（有設時視窗會提示「在這裡更換不會生效」）
+2. 檔案 `%APPDATA%\WhisperTyper\groq.key`／`deepseek.key`
+3. Windows 認證管理員（視窗存在這裡，名稱 `WhisperTyper`）
+
+送出的內容：辨識選 Groq 時送**錄音**；「AI 整理」模式且「允許雲端 AI 潤飾」打勾時送**辨識後的文字**。辨識選「本機」並取消勾選就完全離線。
 **不要把金鑰提交到 git 或放進安裝包。**
 
 ## 設定與記錄
 
-- 設定：`%APPDATA%\WhisperTyper\config`（`mode=raw|clean|ai`、`deepseek=on|off`）
+- 設定：`%APPDATA%\WhisperTyper\config`（`mode=raw|clean|ai`、`asr=groq|local`、`polish=groq|deepseek`、`deepseek=on|off`＝允許雲端 AI 潤飾）
+- 詞彙檔：`%APPDATA%\WhisperTyper\vocabulary.txt`（專有名詞、固定改正，例如讓「public」不被聽錯）
 - 記錄：`%APPDATA%\WhisperTyper\whispertyper.log`（只記長度與耗時，不記內容與金鑰）
 - 換模型：環境變數 `WHISPERTYPER_MODEL`（例如 `small`、`medium`，或本機模型資料夾路徑）
 - 指定裝置：環境變數 `WHISPERTYPER_DEVICE=cpu`（不用顯示卡）／`cuda`／`auto`（預設）

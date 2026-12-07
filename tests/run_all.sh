@@ -19,7 +19,7 @@ done
 for spec in HotkeyAdapter Pipeline; do
     if [ "$spec" = HotkeyAdapter ]; then test_flag=HOTKEY_ADAPTER_TEST; else test_flag=PIPELINE_TEST; fi
     xcrun swiftc -swift-version 5 -D "$test_flag" \
-      mac/main.swift mac/SessionPolicy.swift mac/ResultWindow.swift mac/HotkeyPolicy.swift mac/HotkeySettingsWindow.swift mac/IMKCommit.swift mac/IMKBackend.swift \
+      mac/main.swift mac/SessionPolicy.swift mac/ResultWindow.swift mac/HotkeyPolicy.swift mac/HotkeySettingsWindow.swift mac/ProvidersWindow.swift mac/IMKCommit.swift mac/IMKBackend.swift \
       "tests/${spec}Tests.swift" -o "$TEST_BIN_DIR/$spec" \
       -framework Cocoa -framework AVFoundation -framework ApplicationServices -framework Carbon
     "$TEST_BIN_DIR/$spec"

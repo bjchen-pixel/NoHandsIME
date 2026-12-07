@@ -69,6 +69,11 @@ class PolishProviderTests(unittest.TestCase):
                     self.groq.assert_not_called()
                     self.ai_clean.assert_not_called()
 
+    def test_disabled_warning_is_vendor_neutral(self):
+        self.conf.update(deepseek="off", polish="groq")
+        self.assertEqual(vt.process_text("嗯，今天要開會", "ai", str.strip),
+                         ("今天要開會", "AI 潤飾已在設定中關閉，只做規則整理。"))
+
     def test_short_text_skips_polishing(self):
         self.assertEqual(vt.process_text("好", "ai", str.strip), ("好", None))
         self.groq.assert_not_called()
@@ -141,7 +146,10 @@ class WorkWiringTests(unittest.TestCase):
                   patch.object(vt, "log", lambda *a: self.logs.append(" ".join(str(x) for x in a))),
                   patch.object(vt, "get_mode", lambda: "ai"),
                   patch.object(vt, "RecordingArchive", FakeArchive),
-                  patch.object(vt, "read_conf", lambda: {})):
+                  patch.object(vt, "read_conf", lambda: {}),
+                  # Never read the user's real last recording (/run/user/.../voicetyper-rec.wav):
+                  # with the speech gate, a silent last take made these tests fail on the dev machine.
+                  patch.object(vt, "WAV", os.path.join(tmp.name, "absent.wav"))):
             p.start()
             self.addCleanup(p.stop)
 
@@ -187,6 +195,37 @@ class WorkWiringTests(unittest.TestCase):
         timing = [m for m in self.logs if m.startswith("timing ")][0]
         self.assertTrue(timing.endswith(" polish_engine=none"), timing)
         self.assertEqual(self.saved[0]["polish_engine"], "none")
+
+
+class DeepseekKeyPickupTests(unittest.TestCase):
+    def test_a_newly_saved_deepseek_key_is_used_on_the_next_sentence(self):
+        import io
+        import json
+        import cloud_asr
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        keyfile = os.path.join(tmp.name, "deepseek.key")
+        seen = []
+
+        class Reply(io.BytesIO):
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+        def urlopen(request, timeout=None):
+            seen.append(request.get_header("Authorization"))
+            return Reply(json.dumps({"choices": [{"message": {"content": "今天要開會"}}]}).encode())
+
+        with patch.object(vt, "KEYFILE", keyfile), patch.object(vt, "read_conf", lambda: {}), \
+                patch.object(vt.urllib.request, "urlopen", urlopen):
+            self.assertIn("找不到 DeepSeek 金鑰", vt.ai_clean("嗯，今天要開會")[1])
+            cloud_asr.save_key(keyfile, "sk-first")
+            vt.ai_clean("嗯，今天要開會")
+            cloud_asr.save_key(keyfile, "sk-second")
+            vt.ai_clean("嗯，今天要開會")
+        self.assertEqual(seen, ["Bearer sk-first", "Bearer sk-second"])
 
 
 if __name__ == "__main__":

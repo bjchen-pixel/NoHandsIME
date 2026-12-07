@@ -4,6 +4,7 @@ import re
 import urllib.error
 import urllib.request
 
+import key_rejection
 from text_processing import deepseek_problem
 
 
@@ -61,6 +62,8 @@ def groq_polish(text, key, vocab=None, model=POLISH_MODEL, timeout=6,
             result = json.loads(response.read().decode())["choices"][0]["message"]["content"].strip()
         result = _THINK.sub("", result, count=1).strip()
     except urllib.error.HTTPError as error:
+        if error.code in (401, 403):
+            key_rejection.note()
         _note(log, "groq polish failed: HTTP %s" % error.code)
         return None
     except Exception as error:

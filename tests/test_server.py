@@ -507,7 +507,7 @@ class ServerTests(unittest.TestCase):
              patch.object(module, 'deepseek_clean', side_effect=AssertionError('offline')):
             result = self.ai_request('呃，我明天開會')
         self.assertEqual((result['text'], result['polish_engine']), ('我明天開會', 'rules'))
-        self.assertEqual(result['refinement_warning'], 'DeepSeek 已在設定中關閉，只做規則整理。')
+        self.assertEqual(result['refinement_warning'], 'AI 潤飾已在設定中關閉，只做規則整理。')
 
     def test_raw_and_clean_modes_report_no_polish_engine(self):
         self.release.set()
@@ -557,6 +557,19 @@ class ServerTests(unittest.TestCase):
         result = module.engine.transcribe_file(str(self.wav), mode='raw')
         self.assertEqual(result['raw_text'], '')
         self.assertEqual(result['asr_engine'], 'groq:whisper-large-v3')
+
+    def test_keep_words_section_preserves_custom_terms_in_asr_and_polish_on_next_request(self):
+        self.use_groq({'text': '游錫堃與软件'})
+        with patch.object(module, 'get_groq_key', lambda: 'gsk_test'), \
+             patch.object(module.cloud_polish, 'groq_polish', return_value='游錫堃討論萬里長征與网络'):
+            before = module.engine.transcribe_file(str(self.wav), mode='ai')
+            self.assertEqual(before['raw_text'], '遊錫堃與軟體')
+            self.assertEqual(before['text'], '遊錫堃討論萬里長徵與網路')
+
+            self.vocab_path.write_text('# 保持原樣\n游錫堃\n萬里長征\n', encoding='utf-8')
+            after = module.engine.transcribe_file(str(self.wav), mode='ai')
+            self.assertEqual(after['raw_text'], '游錫堃與軟體')
+            self.assertEqual(after['text'], '游錫堃討論萬里長征與網路')
 
 
 if __name__ == '__main__':

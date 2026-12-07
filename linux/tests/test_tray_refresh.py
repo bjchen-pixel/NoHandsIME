@@ -43,7 +43,7 @@ def make_tray():
     t.indicator = MagicMock()
     t.status, t.engine, t.last = MagicMock(), MagicMock(), MagicMock()
     t.toggle, t.cancel, t.reload_item = MagicMock(), MagicMock(), MagicMock()
-    t.ai, t.cloud_asr = FakeToggle(), FakeToggle()
+    t.ai = FakeToggle()
     t.mode_items = {m: FakeToggle() for m in tray.MODES}
     return t
 
@@ -89,20 +89,16 @@ class RefreshTests(unittest.TestCase):
     def test_local_click_that_backend_did_not_confirm_is_restored(self):
         t = make_tray()
         t.refresh(dict(IDLE))
-        t.cloud_asr.active = False  # user clicked it, but the backend command failed
-        t.mode_items["ai"].active = False
+        t.mode_items["ai"].active = False  # user clicked another mode, but the backend command failed
         t.refresh(dict(IDLE))
-        self.assertTrue(t.cloud_asr.active)
         self.assertTrue(t.mode_items["ai"].active)
-        self.assertEqual(t.cloud_asr.set_active.call_count, 2)
+        self.assertEqual(t.mode_items["ai"].set_active.call_count, 2)
 
     def test_toggles_already_matching_are_not_written(self):
         t = make_tray()
-        t.cloud_asr.active = True
         t.mode_items["ai"].active = True
         t.refresh(dict(IDLE))
         t.refresh(dict(IDLE))
-        t.cloud_asr.set_active.assert_not_called()
         t.mode_items["ai"].set_active.assert_not_called()
         t.ai.set_active.assert_not_called()  # deepseek False matches the default widget state
 
@@ -191,3 +187,34 @@ class ReloadTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ProvidersMenuTests(unittest.TestCase):
+    """The cloud-ASR toggle and Groq key item moved into 「服務與金鑰…」 (PROVIDERS-SPEC §6)."""
+
+    def test_key_status_text_covers_the_four_states(self):
+        self.assertEqual(tray.key_status_text(False, None), "尚未設定")
+        self.assertEqual(tray.key_status_text(False, True), "尚未設定")
+        self.assertEqual(tray.key_status_text(True, None), "尚未驗證")
+        self.assertEqual(tray.key_status_text(True, True), "可以使用 ✓")
+        self.assertTrue(tray.key_status_text(True, False).startswith("被拒絕"))
+
+    def test_ai_mode_label_follows_the_polish_vendor(self):
+        t = make_tray()
+        t.refresh(dict(IDLE, polish="deepseek"))
+        t.mode_items["ai"].set_label.assert_called_with("AI 整理（DeepSeek）")
+        t.refresh(dict(IDLE, polish="groq"))
+        t.mode_items["ai"].set_label.assert_called_with("AI 整理（Groq Qwen）")
+
+    def test_rejected_vendors_from_the_daemon_mark_the_key_rejected(self):
+        t = make_tray()
+        t.refresh(dict(IDLE, rejected=["groq"]))
+        self.assertIs(t.key_verified["groq"], False)
+
+    def test_open_window_is_updated_on_every_refresh(self):
+        t = make_tray()
+        t.providers_window = MagicMock()
+        data = dict(IDLE, asr="local")
+        t.refresh(data)
+        t.providers_window.update.assert_called_once_with(data, {})
+

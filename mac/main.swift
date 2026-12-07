@@ -2,6 +2,16 @@ import Cocoa
 import AVFoundation
 import ApplicationServices
 
+/// Reports every edit of the Groq key field; the text itself is only ever sent to the local backend.
+final class GroqKeyFieldObserver: NSObject, NSTextFieldDelegate {
+    let onChange: (String) -> Void
+    init(onChange: @escaping (String) -> Void) { self.onChange = onChange }
+    func controlTextDidChange(_ notification: Notification) {
+        guard let field = notification.object as? NSTextField else { return }
+        onChange(field.stringValue)
+    }
+}
+
 // MARK: - Floating HUD
 class FloatingHUD: NSObject {
     static let shared = FloatingHUD()
@@ -200,6 +210,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }()
     var activationMode = ActivationMode(rawValue: UserDefaults.standard.string(forKey: "activationMode") ?? "") ?? .toggle
     var settingsWindow: HotkeySettingsWindowController?
+    var providersWindow: ProvidersWindowController?
     var shortcutInfoItem: NSMenuItem!
     var localMonitor: Any?
     
@@ -259,7 +270,22 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     let serverURL = URL(string: "http://127.0.0.1:50123/transcribe")!
     let healthURL = URL(string: "http://127.0.0.1:50123/health")!
     let modeURL = URL(string: "http://127.0.0.1:50123/mode")!
-    
+    let asrURL = URL(string: "http://127.0.0.1:50123/asr")!
+    let groqKeyURL = URL(string: "http://127.0.0.1:50123/groq_key")!
+    let groqKeyCheckURL = URL(string: "http://127.0.0.1:50123/groq_key/check")!
+    let polishURL = URL(string: "http://127.0.0.1:50123/polish")!
+    let deepseekKeyURL = URL(string: "http://127.0.0.1:50123/deepseek_key")!
+    let deepseekKeyCheckURL = URL(string: "http://127.0.0.1:50123/deepseek_key/check")!
+    var asrSetting: String?
+    var polishSetting: String?
+    /// Presence flags come from /health; `verified` is only what this run learned. Never the key.
+    var keyInfo: [String: ProviderKeyInfo] = [:]
+    /// Vendors already alerted as rejected in this run; cleared when that vendor's key is saved.
+    var keyRejectionAlerted = Set<String>()
+    var localModelName: String?
+    var engineInfoItem: NSMenuItem!
+    var lastSentenceItem: NSMenuItem!
+
     // Status menu items
     var statusMenuItem: NSMenuItem!
     var toggleMenuItem: NSMenuItem!
@@ -383,6 +409,12 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         shortcutInfoItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
         shortcutInfoItem.isEnabled = false
         menu.addItem(shortcutInfoItem)
+        engineInfoItem = NSMenuItem(title: "辨識引擎：確認中…", action: nil, keyEquivalent: "")
+        engineInfoItem.isEnabled = false
+        menu.addItem(engineInfoItem)
+        lastSentenceItem = NSMenuItem(title: "上一句：尚無", action: nil, keyEquivalent: "")
+        lastSentenceItem.isEnabled = false
+        menu.addItem(lastSentenceItem)
 
         // Everyday actions.
         menu.addItem(NSMenuItem.separator())
@@ -403,7 +435,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         cleanModeItem = NSMenuItem(title: "去贅字（規則整理）", action: #selector(setCleanMode), keyEquivalent: "1")
         cleanModeItem.state = currentMode == "clean" ? .on : .off
         menu.addItem(cleanModeItem)
-        aiModeItem = NSMenuItem(title: "AI 整理（Groq）", action: #selector(setAiMode), keyEquivalent: "2")
+        aiModeItem = NSMenuItem(title: "AI 整理", action: #selector(setAiMode), keyEquivalent: "2")
         aiModeItem.state = currentMode == "ai" ? .on : .off
         menu.addItem(aiModeItem)
         rawModeItem = NSMenuItem(title: "原文（不整理）", action: #selector(setRawMode), keyEquivalent: "3")
@@ -415,6 +447,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         autoPasteItem = NSMenuItem(title: "自動輸入到游標位置", action: #selector(toggleAutoPaste), keyEquivalent: "")
         autoPasteItem.state = autoPaste ? .on : .off
         menu.addItem(autoPasteItem)
+        menu.addItem(NSMenuItem(title: "服務與金鑰…", action: #selector(showProviders), keyEquivalent: ""))
         menu.addItem(NSMenuItem(title: "自訂詞彙…", action: #selector(editVocabulary), keyEquivalent: ""))
         menu.addItem(NSMenuItem(title: "快捷鍵與錄音方式…", action: #selector(showHotkeySettings), keyEquivalent: ","))
 
@@ -450,6 +483,129 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             return !busy
         default:
             return true
+        }
+    }
+
+    func refreshEngineUI() {
+        guard let asr = asrSetting else {
+            // Older backend without the "asr" field: leave the toggle usable, say nothing false.
+            engineInfoItem?.title = backendAvailable ? "辨識引擎：已連線" : "辨識引擎：未連線"
+            return
+        }
+        let local = "本機 " + (localModelName.map { ($0 as NSString).lastPathComponent } ?? "Whisper")
+        engineInfoItem?.title = asr == "groq" ? "辨識引擎：Groq（雲端），失敗時退回\(local)" : "辨識引擎：\(local)"
+        aiModeItem?.title = polishSetting == "deepseek" ? "AI 整理（DeepSeek）" : "AI 整理（Groq Qwen）"
+        providersWindow?.update(asr: asr, polish: polishSetting ?? "groq", keys: keyInfo)
+    }
+
+    func postJSON(_ url: URL, _ body: [String: String], completion: @escaping (Int, [String: Any]?) -> Void) {
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.timeoutInterval = 15
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = try? JSONSerialization.data(withJSONObject: body)
+        networkSession.dataTask(with: req) { data, response, _ in
+            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            let json = data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+            DispatchQueue.main.async { completion(status, json) }
+        }.resume()
+    }
+
+    @objc func showProviders() {
+        if providersWindow == nil {
+            let window = ProvidersWindowController()
+            window.onSelectASR = { [weak self] engine in self?.selectSetting(url: self?.asrURL, field: "asr", value: engine) }
+            window.onSelectPolish = { [weak self] engine in self?.selectSetting(url: self?.polishURL, field: "polish", value: engine) }
+            window.onSetKey = { [weak self] vendor in self?.setKey(vendor: vendor) }
+            providersWindow = window
+        }
+        providersWindow?.update(asr: asrSetting ?? "groq", polish: polishSetting ?? "groq", keys: keyInfo)
+        providersWindow?.display()
+        checkServerHealth { _ in }  // refresh key presence; the window re-renders via refreshEngineUI
+    }
+
+    /// POST one setting (asr= / polish=) and re-render; on failure the window snaps back to the old value.
+    func selectSetting(url: URL?, field: String, value: String) {
+        guard let url = url else { return }
+        postJSON(url, [field: value]) { [weak self] status, json in
+            guard let self = self else { return }
+            if status == 200, let applied = json?[field] as? String {
+                if field == "asr" { self.asrSetting = applied } else { self.polishSetting = applied }
+                appLog("\(field) setting changed: \(applied)")
+                let names = ["groq": field == "asr" ? "Groq 雲端辨識" : "Groq Qwen", "local": "本機辨識（不送雲端）", "deepseek": "DeepSeek"]
+                self.showHUD("下一句起：\(names[applied] ?? applied)", autoHideAfter: 1.5)
+            } else {
+                self.showHUD("⚠️ " + (json?["error"] as? String ?? "切換失敗，辨識引擎未回應"), autoHideAfter: 2.5)
+            }
+            self.refreshEngineUI()
+            // Also re-render when refreshEngineUI bailed out (older backend), so a failed click snaps back.
+            self.providersWindow?.update(asr: self.asrSetting ?? "groq", polish: self.polishSetting ?? "groq", keys: self.keyInfo)
+        }
+    }
+
+    @objc func setKey(vendor: String) {
+        let deepseek = vendor == "deepseek"
+        let name = deepseek ? "DeepSeek" : "Groq"
+        let checkURL = deepseek ? deepseekKeyCheckURL : groqKeyCheckURL
+        let saveURL = deepseek ? deepseekKeyURL : groqKeyURL
+        let alert = NSAlert()
+        alert.messageText = "設定 \(name) 金鑰"
+        alert.informativeText = (deepseek ? "貼上 DeepSeek API Key。" : "貼上 Groq API Key（gsk_ 開頭、56 字元）。")
+            + "只存在這台電腦（~/.config/whispertyper/\(vendor).key，權限 600），不會顯示或寫進紀錄。貼兩次會自動修正。"
+        let field = NSSecureTextField(frame: NSRect(x: 0, y: 26, width: 420, height: 24))
+        field.placeholderString = deepseek ? "sk-…" : "gsk_…"
+        let hint = NSTextField(labelWithString: "尚未輸入")
+        hint.frame = NSRect(x: 0, y: 0, width: 420, height: 20)
+        hint.textColor = .secondaryLabelColor
+        let box = NSView(frame: NSRect(x: 0, y: 0, width: 420, height: 52))
+        box.addSubview(field); box.addSubview(hint)
+        alert.accessoryView = box
+        alert.addButton(withTitle: "儲存"); alert.addButton(withTitle: "取消")
+        let save = alert.buttons[0]
+        save.isEnabled = false
+        let observer = GroqKeyFieldObserver { [weak self] raw in
+            guard let self = self else { return }
+            self.postJSON(checkURL, ["key": raw]) { _, json in
+                guard field.stringValue == raw else { return }  // stale reply for older text
+                hint.stringValue = json?["message"] as? String ?? "辨識引擎未回應，無法檢查"
+                save.isEnabled = json?["valid"] as? Bool == true
+            }
+        }
+        field.delegate = observer
+        alert.window.initialFirstResponder = field
+        NSApp.activate(ignoringOtherApps: true)
+        let response = withExtendedLifetime(observer) { alert.runModal() }
+        field.delegate = nil
+        let raw = field.stringValue
+        field.stringValue = ""
+        guard response == .alertFirstButtonReturn, !raw.isEmpty else { return }
+        showHUD("正在儲存並驗證金鑰…")
+        postJSON(saveURL, ["key": raw]) { [weak self] status, json in
+            let done = NSAlert()
+            if status == 200, json?["success"] as? Bool == true {
+                // verified: true = usable, false = rejected by the vendor, null = unreachable (saved, not yet checked).
+                let verified = json?["verified"] as? Bool
+                appLog("\(name) key saved: verified=\(verified.map { String($0) } ?? "unknown")")
+                var info = self?.keyInfo[vendor] ?? ProviderKeyInfo()
+                info.present = true
+                info.verified = verified
+                self?.keyInfo[vendor] = info
+                self?.keyRejectionAlerted.remove(vendor)  // a new key gets a fresh warning if it fails too
+                switch verified {
+                case true?: done.messageText = "金鑰已儲存，可以使用"
+                case false?: done.messageText = "金鑰已儲存，但 \(name) 拒絕了這把金鑰"
+                case nil: done.messageText = "金鑰已儲存，但暫時連不上 \(name)，尚未驗證"
+                }
+                done.informativeText = (json?["message"] as? String ?? "") + "\n下一句起生效。"
+            } else {
+                appLog("\(name) key save rejected: status=\(status)")
+                done.messageText = "金鑰沒有儲存"
+                done.informativeText = json?["error"] as? String ?? "辨識引擎未回應，請稍後再試。"
+            }
+            FloatingHUD.shared.hide()
+            self?.refreshEngineUI()
+            NSApp.activate(ignoringOtherApps: true)
+            done.runModal()
         }
     }
 
@@ -594,6 +750,19 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 self?.backendAvailable = true
                 self?.backendVersion = version
                 self?.backendError = json["error"] as? String
+                self?.asrSetting = json["asr"] as? String
+                self?.polishSetting = json["polish"] as? String
+                if let keys = json["keys"] as? [String: [String: Any]], let me = self {
+                    for (vendor, flags) in keys {
+                        var info = me.keyInfo[vendor] ?? ProviderKeyInfo()
+                        info.present = flags["present"] as? Bool ?? false
+                        info.fromEnv = flags["from_env"] as? Bool ?? false
+                        if !info.present { info.verified = nil }
+                        me.keyInfo[vendor] = info
+                    }
+                }
+                self?.localModelName = json["model"] as? String
+                self?.refreshEngineUI()
                 // Health is server state, never an authority for the user's
                 // selection: an older response may arrive after a mode switch.
                 completion(ready)
@@ -1031,7 +1200,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                     self.showFailure("連線失敗或逾時，錄音已保留可重試"); return
                 }
                 guard (response as? HTTPURLResponse)?.statusCode == 200, json["success"] as? Bool == true else {
-                    self.showFailure(json["error"] as? String ?? "辨識失敗，錄音可重試"); return
+                    self.showFailure(json["error"] as? String ?? "辨識失敗，錄音可重試")
+                    // A rejected key can be the root cause of a failed fallback; still tell the user.
+                    self.noticeKeyRejected(json["key_rejected"] as? [String] ?? [], asrEngine: "local", polishEngine: "rules")
+                    return
                 }
                 let text = json["text"] as? String ?? ""
                 guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
@@ -1043,11 +1215,15 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 let latency = json["latency"] as? Double ?? 0
                 let warning = json["refinement_warning"] as? String
                 let asrEngine = json["asr_engine"] as? String ?? ""
-                let asrLabel = asrEngine.hasPrefix("groq") ? "Groq" : (asrEngine == "local(fallback)" ? "本機（Groq 未回應）" : (asrEngine == "local" ? "本機" : ""))
+                let rejected = json["key_rejected"] as? [String] ?? []
+                let fallbackReason = rejected.contains("groq") ? "Groq 金鑰失效" : "Groq 未回應"
+                let asrLabel = asrEngine.hasPrefix("groq") ? "Groq" : (asrEngine == "local(fallback)" ? "本機（\(fallbackReason)）" : (asrEngine == "local" ? "本機" : ""))
                 let polishEngine = json["polish_engine"] as? String ?? "none"
                 let polishLabel = polishEngine.hasPrefix("groq") ? "Groq Qwen" : (polishEngine == "deepseek" ? "DeepSeek" : (polishEngine == "rules" ? "規則" : ""))
                 let engines = (asrLabel.isEmpty ? "" : "辨識 \(asrLabel) · ") + (polishLabel.isEmpty ? "" : "整理 \(polishLabel) · ")
                 self.latestDetail = engines + String(format: "%.2f 秒。", latency) + (warning ?? "原文與結果均已保留。")
+                self.lastSentenceItem?.title = String(format: "上一句：%.1f 秒", latency)
+                    + "（辨識 \(asrLabel.isEmpty ? "—" : asrLabel) · 潤飾 \(polishLabel.isEmpty ? "不整理" : polishLabel)）"
                 appLog("Engines: asr=\(asrEngine) polish=\(polishEngine) latency=\(latency)")
                 appLog("Transcription accepted: request=\(id) mode=\(requestedMode) autoPaste=\(self.autoPaste)")
                 if self.autoPaste {
@@ -1055,9 +1231,51 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 } else {
                     self.showDeliveryFallback(text, requestID: id, reason: "自動輸入已關閉")
                 }
+                self.noticeKeyRejected(rejected, asrEngine: asrEngine, polishEngine: polishEngine)
             }
         }
         transcriptionTask?.resume()
+    }
+
+    /// Spec §4: a rejected key (401/403) must be told to the user, once per vendor per run.
+    /// Shown after delivery so the modal alert never steals focus from the target text field.
+    func noticeKeyRejected(_ vendors: [String], asrEngine: String, polishEngine: String) {
+        let fresh = vendors.filter { !keyRejectionAlerted.contains($0) }
+        for vendor in vendors {
+            var info = keyInfo[vendor] ?? ProviderKeyInfo()
+            info.present = true
+            info.verified = false
+            keyInfo[vendor] = info
+        }
+        if !vendors.isEmpty { refreshEngineUI() }  // window shows 被拒絕 even when not alerting again
+        guard !fresh.isEmpty else { return }
+        keyRejectionAlerted.formUnion(fresh)
+        let lines = fresh.map { vendor -> String in
+            let name = vendor == "deepseek" ? "DeepSeek" : "Groq"
+            let usedLocalASR = vendor == "groq" && asrEngine.hasPrefix("local")
+            return "\(name) 金鑰失效，" + (usedLocalASR ? "已改用本機辨識。" : "已改用規則整理。")
+        }
+        appLog("Key rejected: \(fresh.joined(separator: ","))")
+        showKeyRejectedAlert(lines.joined(separator: "\n"), attempt: 0)
+    }
+
+    func showKeyRejectedAlert(_ body: String, attempt: Int) {
+        // Wait until delivery and any new recording are over; give up quietly after ~30 s.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+            guard let self = self else { return }
+            if self.isRecording || self.isTranscribing || self.pendingPasteRequest != nil {
+                if attempt < 20 { self.showKeyRejectedAlert(body, attempt: attempt + 1) }
+                return
+            }
+            let alert = NSAlert()
+            alert.alertStyle = .warning
+            alert.messageText = "金鑰失效"
+            alert.informativeText = body + "\n請到「服務與金鑰…」更換。"
+            alert.addButton(withTitle: "開啟服務與金鑰…")
+            alert.addButton(withTitle: "稍後")
+            NSApp.activate(ignoringOtherApps: true)
+            if alert.runModal() == .alertFirstButtonReturn { self.showProviders() }
+        }
     }
 
     func showFailure(_ message: String) {

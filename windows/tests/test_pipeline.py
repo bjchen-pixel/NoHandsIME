@@ -165,7 +165,7 @@ class AiFallbackTests(unittest.TestCase):
         text, warning = self.run_ai(opener, enabled=False)
         self.assertEqual(opener.calls, [])
         self.assertEqual(text, self.CLEAN)
-        self.assertEqual(warning, 'DeepSeek 已在設定中關閉，只做規則整理。')
+        self.assertEqual(warning, 'AI 潤飾已在設定中關閉，只做規則整理。')
 
     def test_missing_key_returns_clean_with_warning_and_no_request(self):
         opener = RecordingOpener()
@@ -253,7 +253,7 @@ class SharedPipelineDelegationTests(unittest.TestCase):
     def test_disabled_or_keyless_ai_makes_no_request(self):
         opener = RecordingOpener()
         for enabled, key, warning in (
-                (False, lambda: 'k', 'DeepSeek 已在設定中關閉，只做規則整理。'),
+                (False, lambda: 'k', 'AI 潤飾已在設定中關閉，只做規則整理。'),
                 (True, no_key, '找不到 DeepSeek 金鑰，已改用規則整理。')):
             self.assertEqual(
                 pipeline.process('嗯，明天开会.', 'ai', key_provider=key,

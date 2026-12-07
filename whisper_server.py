@@ -5,8 +5,10 @@ import json
 import math
 import logging
 import os
+import tempfile
 import threading
 import time
+import urllib.request
 import wave
 from collections import OrderedDict
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -15,8 +17,11 @@ import numpy as np
 from scipy.signal import resample_poly
 import cloud_asr
 import cloud_polish
+import key_rejection
 import pipeline
+import providers
 import recording_archive
+import text_processing
 import vocabulary as vocab_module
 from text_processing import (clean_filler_words, filter_asr_result, normalize_text, deepseek_clean,
                              get_groq_key, asr_engine_setting, polish_engine_setting, deepseek_enabled)
@@ -36,6 +41,7 @@ GROQ_POLISH_ENGINE = "groq:" + cloud_polish.POLISH_MODEL
 MODES = ("raw", "clean", "ai")  # ai = DeepSeek 雲端整理（失敗時退回規則整理）
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 logger = logging.getLogger("WhisperServer")
+KEY_CHECK_OPENER = urllib.request.urlopen  # looked up at call time so tests can swap it
 
 
 def load_vocab(menu_words=None):
@@ -59,6 +65,80 @@ def audio_to_wav_bytes(audio):
         target.setframerate(16000)
         target.writeframes(pcm.tobytes())
     return buffer.getvalue()
+
+
+def write_config_value(name, value):
+    """Set name=value in the config file (path resolved at call time); keep all other lines.
+    The first occurrence is replaced and later duplicates dropped (read_config lets later lines win)."""
+    path = text_processing.CONFIG_PATH
+    try:
+        with open(path, encoding="utf-8") as handle:
+            lines = handle.read().splitlines()
+    except OSError:
+        lines = []
+    result, replaced = [], False
+    for line in lines:
+        stripped = line.split("#", 1)[0]
+        if "=" in stripped and stripped.split("=", 1)[0].strip() == name:
+            if not replaced:
+                result.append("%s=%s" % (name, value))
+                replaced = True
+            continue
+        result.append(line)
+    if not replaced:
+        result.append("%s=%s" % (name, value))
+    try:
+        mode = os.stat(path).st_mode & 0o777
+    except OSError:
+        mode = None
+    directory = os.path.dirname(os.path.abspath(path))
+    os.makedirs(directory, exist_ok=True)
+    fd, temporary = tempfile.mkstemp(dir=directory, prefix=".config.")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write("\n".join(result) + "\n")
+        if mode is not None:
+            os.chmod(temporary, mode)
+        os.replace(temporary, path)
+    except BaseException:
+        try:
+            os.remove(temporary)
+        except OSError:
+            pass
+        raise
+
+
+KEY_PATHS = ("/groq_key", "/groq_key/check", "/deepseek_key", "/deepseek_key/check")
+
+
+class KeyFieldError(ValueError):
+    """The request's key field is malformed; its message is fixed text, safe to return."""
+
+
+def _key_field(data):
+    raw = data.get("key", "")
+    if not isinstance(raw, str):
+        raise KeyFieldError("金鑰格式不正確。")
+    return raw
+
+
+def key_status():
+    """{"groq": {"present", "from_env"}, "deepseek": {...}}; booleans only, never the key.
+    Paths come from the PROVIDERS table (key_file inside KEY_DIR), resolved at call time."""
+    result = {}
+    for provider in providers.PROVIDERS:
+        if provider["needs_key"]:
+            present, from_env = text_processing.key_presence(
+                provider["env_var"], text_processing.provider_key_file(provider["id"]), provider["keychain_service"])
+            result[provider["id"]] = {"present": present, "from_env": from_env}
+    return result
+
+
+def refresh_keychain_presence(provider_id=None):
+    """Re-ask the keychain (cached for /health) for one vendor, or for all vendors that need a key."""
+    for provider in providers.PROVIDERS:
+        if provider["needs_key"] and provider_id in (None, provider["id"]):
+            text_processing.refresh_keychain_presence(provider["keychain_service"])
 
 
 class Cancelled(Exception):
@@ -91,6 +171,11 @@ class CancelCheckedTranscriber:
         self.uses_prompt = inner.uses_prompt
         if hasattr(inner, "echo_prompt"):
             self.echo_prompt = inner.echo_prompt
+        self.vendor = getattr(inner, "vendor", None)
+
+    @property
+    def key_rejected(self):
+        return getattr(self._inner, "key_rejected", False)
 
     def transcribe(self, audio, prompt):
         raw = self._inner.transcribe(audio, prompt)
@@ -130,7 +215,7 @@ class WhisperEngine:
     def polishers(self):
         """(polishers, disabled_warning) for ai mode; each name is looked up at call time."""
         if not deepseek_enabled():
-            return [], "DeepSeek 已在設定中關閉，只做規則整理。"
+            return [], "AI 潤飾已在設定中關閉，只做規則整理。"
         if polish_engine_setting() == "deepseek":
             return [pipeline.DeepSeekPolisher(lambda text: deepseek_clean(text))], None
         return [pipeline.GroqPolisher(lambda: get_groq_key(), log=logger.info)], None
@@ -179,7 +264,7 @@ class WhisperEngine:
                     raise ValueError("請使用 16／44.1／48 kHz、16／24／32-bit PCM WAV 錄音。")
                 body = source.readframes(frames)
             duration = frames / rate
-            result = {"text": "", "raw_text": "", "mode": mode or self.mode, "duration": round(duration, 2), "latency": 0, "request_id": request_id, "refinement_warning": None, "polish_engine": "none"}
+            result = {"text": "", "raw_text": "", "mode": mode or self.mode, "duration": round(duration, 2), "latency": 0, "request_id": request_id, "refinement_warning": None, "polish_engine": "none", "key_rejected": []}
             if duration < 0.25 or not body:
                 return result
             if len(body) != frames * channels * width:
@@ -218,6 +303,8 @@ class WhisperEngine:
             result["speech_end"] = round(last / 16000, 3)
             audio = audio[first:last]
             vocab = load_vocab(vocabulary)
+            norm = ((lambda text: normalize_text(text, extra_keep=vocab.keep_words))
+                    if vocab.keep_words else normalize_text)
             key = get_groq_key() if asr_engine_setting() == "groq" else None
             cloud_prompt = ""
             transcribers = []
@@ -231,8 +318,11 @@ class WhisperEngine:
             transcribers.append(CancelCheckedTranscriber(
                 LocalMacTranscriber(self, audio, prompt, language, vocabulary, after_groq_failure=bool(key)), check))
             asr = pipeline.transcribe(wav_path, transcribers=transcribers, prompt=cloud_prompt,
-                                      normalize=normalize_text, corrections=vocab.corrections)
+                                      normalize=norm, corrections=vocab.corrections)
             result["asr_engine"] = asr.engine
+            result["key_rejected"] = list(asr.key_rejected)
+            for vendor in asr.key_rejected:
+                logger.info(key_rejection.log_line(vendor, "asr"))
             raw_text = asr.text
             logger.info("ASR engine: %s", result["asr_engine"])
             result["raw_text"] = raw_text
@@ -241,10 +331,14 @@ class WhisperEngine:
                 result["latency"] = round(time.monotonic() - started, 3)
                 return result
             polishers, disabled_warning = self.polishers() if result["mode"] == "ai" else ([], None)
-            processed = pipeline.process(raw_text, result["mode"], polishers=polishers, normalize=normalize_text,
+            processed = pipeline.process(raw_text, result["mode"], polishers=polishers, normalize=norm,
                                          vocab=vocab, clean=clean_filler_words, disabled_warning=disabled_warning)
             result["text"], result["refinement_warning"] = processed.text, processed.warning
             result["polish_engine"] = processed.polish_engine
+            for vendor in processed.key_rejected:
+                logger.info(key_rejection.log_line(vendor, "polish"))
+                if vendor not in result["key_rejected"]:
+                    result["key_rejected"].append(vendor)
             self.check_cancelled(request_id)
             result["latency"] = round(time.monotonic() - started, 3)
             logger.info("Transcription complete: mode=%s duration=%.2fs elapsed=%.2fs", result["mode"], duration, result["latency"])
@@ -252,6 +346,14 @@ class WhisperEngine:
 
 
 engine = WhisperEngine()
+
+
+def _rejected_of(error):
+    """key_rejected for an error reply: vendors refused before the failure (see pipeline)."""
+    vendors = list(getattr(error, "key_rejected", ()) or ())
+    for vendor in vendors:
+        logger.info(key_rejection.log_line(vendor, "error"))
+    return {"key_rejected": vendors}
 
 
 class RequestHandler(BaseHTTPRequestHandler):
@@ -270,7 +372,39 @@ class RequestHandler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path != "/health":
             return self._send_json({"error": "Not Found"}, 404)
-        self._send_json({"status": "ready" if engine.warmed else "error" if engine.warmup_error else "warming", "error": engine.warmup_error, "model": engine.model_name, "mode": engine.mode, "port": PORT, "api_version": API_VERSION})
+        self._send_json({"status": "ready" if engine.warmed else "error" if engine.warmup_error else "warming", "error": engine.warmup_error, "model": engine.model_name, "mode": engine.mode, "port": PORT, "api_version": API_VERSION, "asr": asr_engine_setting(), "polish": polish_engine_setting(), "keys": key_status()})
+
+    def _key_endpoint(self, data):
+        """Key endpoints: an unexpected error gets a fixed message; only its type name is logged
+        (exception text could carry the key). Expected input errors (ValueError from _key_field) pass through."""
+        try:
+            if self.path == "/deepseek_key/check":
+                key, message = providers.validate_deepseek_key(_key_field(data))
+                return self._send_json({"success": True, "valid": key is not None, "message": message})
+            if self.path == "/deepseek_key":
+                key, message = providers.validate_deepseek_key(_key_field(data))
+                if key is None:
+                    return self._send_json({"success": False, "error": message}, 400)
+                cloud_asr.save_key(text_processing.provider_key_file("deepseek"), key)
+                refresh_keychain_presence("deepseek")
+                verified, message = providers.check_deepseek_key(key, opener=KEY_CHECK_OPENER)
+                return self._send_json({"success": True, "verified": verified, "message": message})
+            if self.path == "/groq_key/check":
+                key, message = cloud_asr.validate_groq_key(_key_field(data))
+                return self._send_json({"success": True, "valid": key is not None, "message": message})
+            if self.path == "/groq_key":
+                key, message = cloud_asr.validate_groq_key(_key_field(data))
+                if key is None:
+                    return self._send_json({"success": False, "error": message}, 400)
+                cloud_asr.save_key(text_processing.GROQ_KEY_FILE, key)
+                refresh_keychain_presence("groq")
+                verified, message = cloud_asr.check_groq_key(key, opener=KEY_CHECK_OPENER)
+                return self._send_json({"success": True, "verified": verified, "message": message})
+        except KeyFieldError:
+            raise
+        except Exception as error:
+            logger.error("Key request failed: %s", type(error).__name__)
+            return self._send_json({"success": False, "error": "金鑰處理失敗，請稍後重試。"}, 500)
 
     def do_POST(self):
         # Native local client only; web pages cannot issue credential-less local jobs.
@@ -297,6 +431,20 @@ class RequestHandler(BaseHTTPRequestHandler):
                     raise ValueError("無效模式。")
                 engine.mode = mode
                 return self._send_json({"success": True, "mode": mode})
+            if self.path == "/asr":
+                asr = data.get("asr")
+                if asr not in ("groq", "local"):
+                    raise ValueError("辨識引擎只能是 groq 或 local。")
+                write_config_value("asr", asr)
+                return self._send_json({"success": True, "asr": asr})
+            if self.path == "/polish":
+                polish = data.get("polish")
+                if polish not in ("groq", "deepseek"):
+                    raise ValueError("潤飾服務只能是 groq 或 deepseek。")
+                write_config_value("polish", polish)
+                return self._send_json({"success": True, "polish": polish})
+            if self.path in KEY_PATHS:
+                return self._key_endpoint(data)
             if self.path != "/transcribe":
                 return self._send_json({"error": "Not Found"}, 404)
             mode = data.get("mode", engine.mode)
@@ -323,12 +471,12 @@ class RequestHandler(BaseHTTPRequestHandler):
         except Cancelled:
             self._send_json({"success": False, "cancelled": True, "error": "本次輸入已取消。"}, 409)
         except (ValueError, FileNotFoundError, wave.Error) as error:
-            self._send_json({"success": False, "error": str(error)}, 400)
+            self._send_json({"success": False, "error": str(error), **_rejected_of(error)}, 400)
         except RuntimeError as error:
-            self._send_json({"success": False, "error": str(error)}, 503)
-        except Exception:
+            self._send_json({"success": False, "error": str(error), **_rejected_of(error)}, 503)
+        except Exception as error:
             logger.error("Transcription request failed")
-            self._send_json({"success": False, "error": "辨識失敗，錄音仍可重試。"}, 500)
+            self._send_json({"success": False, "error": "辨識失敗，錄音仍可重試。", **_rejected_of(error)}, 500)
 
     def log_message(self, *args):
         pass
@@ -337,6 +485,7 @@ class RequestHandler(BaseHTTPRequestHandler):
 def main():
     server = ThreadingHTTPServer((HOST, PORT), RequestHandler)
     server.daemon_threads = True
+    refresh_keychain_presence()
     threading.Thread(target=engine.warmup, daemon=True).start()
     logger.info("Local service listening on %s:%s", HOST, PORT)
     try:
