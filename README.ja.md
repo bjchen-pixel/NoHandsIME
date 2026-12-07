@@ -1,0 +1,87 @@
+# NoHandsIME
+
+[繁體中文](README.md) · [English](README.en.md) · [简体中文](README.zh-CN.md) · **日本語** · [한국어](README.ko.md)
+
+**IME を常用する人のための音声入力。話し終えたら、そのまま文字が入ります。**
+ホットキーを押して話す → AI が読みやすい文章に整える → OS の入力メソッド経由でカーソル位置に直接確定入力。
+Chrome、VS Code、Electron アプリにも入力でき、クリップボードを書き換えず、IME ともぶつかりません。
+
+![NoHandsIME のデモ：言い間違いを含む口述が約 1 秒で整えられ、カーソル位置に入力される。IME は注音のまま](docs/demo.gif)
+
+<sub>実際の口述（中国語）：「えーと、明日の午後 3 時、あ、違う、4 時半にお客さんと打ち合わせ、資料を持っていくのを忘れずに」→ フィラーを削除し、言い直した後の内容だけを残し、句読点を補って約 1 秒で入力。IME はずっと注音のまま（右上の「注」）。</sub>
+
+[![tests](https://github.com/bjchen-pixel/NoHandsIME/actions/workflows/test.yml/badge.svg)](https://github.com/bjchen-pixel/NoHandsIME/actions/workflows/test.yml) [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue.svg)](LICENSE)
+
+macOS ✅ · Linux（GNOME / IBus）✅ · Windows 基本機能のみ · 無料の Groq API · 完全オフラインモードあり · GPL-3.0
+*Powered by OpenAI Whisper & Groq（非公式プロジェクト）*
+
+> **現在の対応言語について：** 文章の整形と出力は**台湾華語（繁体字中国語）向けに調整**されており、日本語で話しても現状は繁体字中国語向けの処理がかかります。日本語・韓国語・簡体字中国語への対応はロードマップにあります。以下で説明する「OS の入力メソッド経由で確定入力する仕組み」自体は言語に依存しないので、日本語への対応にご協力いただける方を歓迎します。
+
+📖 **[図解ユーザーマニュアル](https://bjchen-pixel.github.io/NoHandsIME/)**（繁体字中国語。プログラミング不要、AI アシスタントにそのまま貼り付けられるインストール手順付き）· [PDF 版](docs/manual/NoHandsIME-使用說明書.pdf)
+
+---
+
+## なぜ作ったのか
+
+多くのオープンソース音声入力ツールは英語キーボード環境を前提に作られており、「クリップボードに書き込んで `Ctrl+V` / `Cmd+V` を擬似的に押す」方式で入力します。しかし、**注音・ピンイン・日本語かな・韓国語ハングル**などの IME を常に使っている環境では、擬似キー入力が IME の変換状態と衝突したり、ブラウザや VS Code、Electron のダイアログに貼り付けられなかったりします。
+
+**NoHandsIME は OS ネイティブの入力メソッド経路を使います：**
+
+1. **ホットキーを 1 回押して話し始め、もう 1 回押して終了。**
+2. **高速なクラウド認識＋文章整形**（Groq Whisper `large-v3` と Qwen による整形。ネットワークが切れたらローカルのオフラインモデルに自動で切り替え。ユーザー辞書と同音異字の修正に対応）。
+3. **OS 標準の入力メソッドフレームワーク（Linux の `IBus`、macOS の `Input Method Kit`）を通じてカーソル位置に直接確定入力**し、数ミリ秒以内に元の入力メソッドへ自動で戻します。クリップボードを汚さず、パスワード欄に誤入力することもありません。
+
+---
+
+## プラットフォームごとの状況と協力のお願い（Roadmap & Help Wanted）
+
+作者が日常的に使っているツールをオープンソースで公開しています。プラットフォームごとに完成度が異なるため、正直に記載します。**この分野に詳しい方からのプルリクエストを大歓迎します。**
+
+| プラットフォーム | 音声認識 | AI 整形 | 文字の入力経路 | 状況／募集中の作業（Help Wanted） | 説明 |
+|---|---|---|---|---|---|
+| **macOS**（Apple Silicon、14 以降） | Groq Whisper `large-v3`（オフライン時はローカルの `mlx-whisper`） | Groq Qwen（DeepSeek／ルールのみも選択可） | ✅ **Input Method Kit（`WhisperTyperIM`）** でフォーカスを奪わず直接入力。Apple 純正アプリはスマートペースト | **常用可能**。今後：Intel Mac 対応、単体インストーラー | [mac/README.md](mac/README.md) |
+| **Linux**（Ubuntu / Zorin、GNOME Wayland） | Groq Whisper `large-v3`（オフライン時はローカルの `faster-whisper`） | Groq Qwen（DeepSeek／ルールのみも選択可） | ✅ **IBus エンジン**で直接入力（代替経路：AT-SPI＋貼り付け） | **常用可能**。🙌 *Help Wanted*：KDE Plasma と `fcitx5` への対応 | [linux/README.md](linux/README.md) |
+| **Windows**（10 / 11） | Groq Whisper `large-v3`（オフライン時はローカルの `faster-whisper`、NVIDIA CUDA / CPU） | Groq Qwen（DeepSeek／ルールのみも選択可） | フォーカス確認＋擬似 `Ctrl+V`（旧方式） | **基本機能のみ**。🙌 *Help Wanted*：Windows **TSF（Text Services Framework）** による入力への移行 | [windows/README.md](windows/README.md) |
+
+各プラットフォームの説明文書は現在、繁体字中国語のみです。
+
+### 今後の方向性（参加歓迎）
+- **🌏 アジア言語の強化**：繁体字・簡体字中国語、日本語、韓国語などの句読点の習慣、固有名詞辞書、IME 切り替えの互換性を改善。
+- **🔄 話した言語と別の言語で入力**：既存の「音声認識 → LLM 処理 → 入力メソッドで確定入力」の流れを使い、**口述のリアルタイム翻訳モード**を追加（例：中国語で話すと、カーソル位置に自然な英語や日本語が入る）。
+- **📦 ワンステップのインストール**：3 プラットフォームのビルド済みリリースと初回設定ガイド。
+
+> **名前について**：本プロジェクトの旧名は WhisperTyper で、2026 年 12 月から NoHandsIME に改名しました。プログラム内部の名前（Mac アプリと入力メソッドの `WhisperTyper`／`WhisperTyperIM`、設定フォルダ `~/.config/whispertyper`、Linux サービス `voicetyper`）は、既存ユーザーが再設定しなくて済むよう当面そのままにしています。今後のバージョンで統一します。
+
+> **メンテナンスについて**：作者が仕事の合間に自分用に作って公開しているツールです。Fork や、AI コーディングアシスタントを使った自分の環境向けの改造を歓迎します。Issue や機能要望は時間のあるときに確認しますが、すぐに返信できるとは限りません。
+
+---
+
+## プライバシーと API キー
+
+- **中継サーバーなし**：各ユーザーが自分のパソコンで無料の [Groq API キー](https://console.groq.com/)を設定します。音声とテキストはパソコンから **Groq の公式 API へ直接送られ**、**作者のサーバーを経由することは一切ありません**。
+- **完全オフラインモード**：メニューの「服務與金鑰…」（サービスとキー）で音声認識を「本機」（ローカル）にし、クラウドの AI 整形をオフにすれば、録音もテキストもすべてパソコン内で処理されます。
+- キーは同じウィンドウで入力します（入力中は黒丸表示、保存時にオンラインで検証。使用中に無効になると通知）。保存先はパソコン内のみ（権限 `600`、またはシステムのキーチェーン／Windows 資格情報マネージャー）で、プロジェクトやログには一切書き込みません。
+- 人の声が入っていない録音は認識に送りません。無音に対してクラウド認識が字幕のような幻の文章を出すのを防ぎ、利用枠も節約します。
+
+---
+
+## はじめ方とドキュメント
+
+- **一般ユーザー向けインストール手順**：**[図解ユーザーマニュアル](https://bjchen-pixel.github.io/NoHandsIME/)**（[PDF 版](docs/manual/NoHandsIME-使用說明書.pdf)）をご覧ください。AI アシスタントにそのまま貼り付けられるインストール手順付きです（繁体字中国語。手順の翻訳は AI アシスタントに頼めます）。
+- **開発者・アーキテクチャ文書**（繁体字中国語）：
+  - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)：ディレクトリ構成、共通モジュール、各プラットフォームの構造
+  - [docs/PLATFORMS.md](docs/PLATFORMS.md)：Linux `IBus` と macOS `Input Method Kit` による入力方式の比較
+  - [shared/RULES.md](shared/RULES.md)：3 プラットフォーム共通の動作ルールとパスワード欄の保護方針
+
+---
+
+## 謝辞
+
+本プロジェクトは多くのオープンソースに支えられています。音声認識には OpenAI の [Whisper](https://github.com/openai/whisper) モデル（クラウドは [Groq](https://groq.com/) 経由、ローカルは [mlx-whisper](https://github.com/ml-explore/mlx-examples)／[faster-whisper](https://github.com/SYSTRAN/faster-whisper)）、文章整形には Qwen、音声検出には [Silero VAD](https://github.com/snakers4/silero-vad)、繁体字・簡体字変換には [OpenCC](https://github.com/BYVoid/OpenCC) を使っています。入力方式は [openless](https://github.com/Open-Less/openless)、[voice-input](https://github.com/wenck/voice-input)、[openVoiceInput_linux](https://github.com/SidUParis/openVoiceInput_linux) の公開された設計を参考にしています（コードの複製はしていません）。一覧と各ライセンスは **[CREDITS.md](CREDITS.md)** にあります。本プロジェクトは OpenAI、Groq などの企業とは関係ありません。
+
+---
+
+## 作者とライセンス
+
+- **作者**：BJ Chen
+- **ライセンス**：**GNU GPL v3** で公開しています（[LICENSE](LICENSE) 参照）。第 7 条に基づく作者表示の追加条項があります（[ADDITIONAL-TERMS.md](ADDITIONAL-TERMS.md) 参照）。自由に使用・研究・改変・共有できます。改変や再配布の際は、プログラムの「バージョン情報」と説明文書にある原作者名とウェブサイトのリンクを残してください。

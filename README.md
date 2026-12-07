@@ -1,5 +1,7 @@
 # NoHandsIME
 
+**繁體中文** · [English](README.en.md) · [简体中文](README.zh-CN.md) · [日本語](README.ja.md) · [한국어](README.ko.md)
+
 **用注音的人，終於有一個「講完就直接出字」的語音輸入工具。**  
 按熱鍵說話 → AI 潤成通順的台灣口語 → 透過系統輸入法直接打進游標位置。  
 Chrome、VS Code、Electron 程式都打得進去，不改你的剪貼簿，不跟新酷音打架。
@@ -13,12 +15,7 @@ Chrome、VS Code、Electron 程式都打得進去，不改你的剪貼簿，不�
 macOS ✅ · Linux（GNOME / IBus）✅ · Windows 基礎可用 · 免費 Groq API · 可完全離線 · GPL-3.0  
 *Powered by OpenAI Whisper & Groq（非官方專案）*
 
-> **English** — Voice typing for people who live inside a CJK input method (Zhuyin, Pinyin, Japanese, Korean).
-> Press a hotkey and talk; Groq Whisper transcribes, an LLM cleans it up, and the text is committed
-> through the OS input-method framework (IBus on Linux, Input Method Kit on macOS) instead of
-> clipboard + simulated Ctrl+V, so it lands reliably in Chromium/Electron apps without fighting your IME.
-> Daily-driver on macOS and Linux (GNOME); Windows still uses the older paste path.
-> **Help wanted:** KDE / fcitx5 support and a Windows TSF text service. Issues and PRs in English are welcome.
+> **English speakers:** see **[README.en.md](README.en.md)**. Issues and PRs in English are welcome.
 
 📖 **[開啟圖文使用說明書（不寫程式也能跟著 AI 助理安裝）](https://bjchen-pixel.github.io/NoHandsIME/)** · [PDF 版](docs/manual/NoHandsIME-使用說明書.pdf)
 
@@ -44,7 +41,7 @@ macOS ✅ · Linux（GNOME / IBus）✅ · Windows 基礎可用 · 免費 Groq A
 |---|---|---|---|---|---|
 | **macOS**（Apple Silicon, 14+） | Groq Whisper `large-v3`（斷網退回本機 `mlx-whisper`） | Groq Qwen（可選 DeepSeek／純本機） | ✅ **Input Method Kit（`WhisperTyperIM`）** 零奪焦直出＋原生 App 智慧分流 | **日常主力可用**。待補強：Intel Mac 相容、打包獨立安裝檔 | [mac/README.md](mac/README.md) |
 | **Linux**（Ubuntu / Zorin GNOME Wayland） | Groq Whisper `large-v3`（斷網退回本機 `faster-whisper`） | Groq Qwen（可選 DeepSeek／純本機） | ✅ **IBus 系統輸入法引擎**直出（退路 AT-SPI＋貼上） | **日常主力可用**。🙌 *Help Wanted*：KDE Plasma 與 `fcitx5` 輸入法框架支援 | [linux/README.md](linux/README.md) |
-| **Windows**（10 / 11） | 本機 `faster-whisper`（NVIDIA CUDA / CPU） | DeepSeek／本機去贅詞 | 查焦點＋模擬 `Ctrl+V`（第一版架構） | **基礎可用**。🙌 *Help Wanted*：升級 Windows **TSF（Text Services Framework）** 系統輸入法送字、接上共用 Groq 辨識與詞彙模組 | [windows/README.md](windows/README.md) |
+| **Windows**（10 / 11） | Groq Whisper `large-v3`（斷網退回本機 `faster-whisper`，NVIDIA CUDA / CPU） | Groq Qwen（可選 DeepSeek／本機去贅詞） | 查焦點＋模擬 `Ctrl+V`（舊架構） | **基礎可用**。🙌 *Help Wanted*：升級 Windows **TSF（Text Services Framework）** 系統輸入法送字 | [windows/README.md](windows/README.md) |
 
 ### 未來發展方向（歡迎一起參與）
 - **🌏 亞洲多語系強化（CJK & Asian Languages）**：深化繁中、簡中、日文、韓文等亞洲語言的標點習慣、專有名詞詞庫與輸入法切換相容性。
@@ -60,8 +57,9 @@ macOS ✅ · Linux（GNOME / IBus）✅ · Windows 基礎可用 · 免費 Groq A
 ## 隱私與金鑰說明（資料去向完全透明）
 
 - **無中間伺服器**：每位使用者在自己電腦設定免費的 [Groq API Key](https://console.groq.com/)。語音與文字由你的電腦**直接連線至 Groq 官方 API**，**絕不會經過作者的任何伺服器**。
-- **完全離線模式**：若在設定檔指定 `asr=local` 並關閉雲端潤飾，錄音與文字全程留在你的電腦本機處理，一個字都不上雲。
-- 金鑰僅存於本機（權限 `600` 或系統鑰匙圈／認證管理員），絕不寫入專案或紀錄檔。
+- **完全離線模式**：在選單的「服務與金鑰…」把語音辨識選「本機」，並關閉雲端 AI 潤飾，錄音與文字全程留在你的電腦本機處理，一個字都不上雲。
+- 金鑰從選單的「服務與金鑰…」輸入（只顯示圓點，存檔時連線驗證；使用中失效會跳出提醒），僅存於本機（權限 `600` 或系統鑰匙圈／認證管理員），絕不寫入專案或紀錄檔。
+- 錄音裡沒有人聲時不送辨識，避免雲端辨識對靜音吐出字幕幻覺，也省額度。
 
 ---
 
