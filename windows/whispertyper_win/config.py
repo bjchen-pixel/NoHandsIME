@@ -9,6 +9,37 @@ def config_dir():
     return os.path.join(os.environ.get('APPDATA', ''), 'WhisperTyper')
 
 
+VOCABULARY_TEMPLATE = """# 常用詞
+# 一行一個，越容易被聽錯的放越前面（辨識提示只取最前面約 16 個）
+
+# 易混淆詞組
+# 例：Groq（AI 推論服務） / Grok（X 的聊天機器人）
+
+# 固定改正
+# 例：CyberGPD => ChatGPT（只放錯字在別處不可能正確的）
+
+# 保持原樣
+# 例：游錫堃（已是正確繁體、但簡轉繁會誤改的詞，一行一個，至少 2 個字）
+"""
+
+
+def vocabulary_path():
+    return os.path.join(config_dir(), 'vocabulary.txt')
+
+
+def ensure_vocabulary_file():
+    """Return the vocabulary file path, creating it from the template if it is missing."""
+    path = vocabulary_path()
+    if not os.path.exists(path):
+        os.makedirs(config_dir(), exist_ok=True)
+        try:
+            with open(path, 'x', encoding='utf-8') as f:
+                f.write(VOCABULARY_TEMPLATE)
+        except FileExistsError:
+            pass
+    return path
+
+
 def config_path():
     return os.path.join(config_dir(), 'config')
 

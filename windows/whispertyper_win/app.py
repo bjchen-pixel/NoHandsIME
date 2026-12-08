@@ -315,7 +315,7 @@ class App:
                     self.ui.call(self.ui.show_status, None)
                     self.notify("辨識模型無法使用", str(self.model_error))
                     return
-            vocab_path = os.path.join(config.config_dir(), "vocabulary.txt")
+            vocab_path = config.vocabulary_path()
             t = time.time()
             asr = pipeline.transcribe(
                 audio, asr=asr_setting, groq_key=groq_key,
@@ -471,6 +471,7 @@ class App:
             item("允許雲端 AI 潤飾", lambda _i, _m: self._toggle_deepseek(),
                  checked=lambda _i: config.deepseek_enabled()),
             item("服務與金鑰…", lambda _i, _m: self.ui.call(self.ui.show_providers, self.providers_adapter)),
+            item("自訂詞彙…", lambda _i, _m: self._open_vocabulary()),
             item("開機自動啟動", lambda _i, _m: self._toggle_autostart(),
                  checked=lambda _i: self._autostart_enabled()),
             item("開啟記錄檔", lambda _i, _m: os.startfile(os.path.join(config.config_dir(), "whispertyper.log"))),
@@ -491,6 +492,16 @@ class App:
     def _set_polish(self, engine):
         config.set_polish(engine)
         self._refresh_tray()
+
+    def _open_vocabulary(self):
+        """Same as Linux/Mac 「自訂詞彙…」: create the file from the template if missing, then open it."""
+        try:
+            path = config.ensure_vocabulary_file()
+            os.startfile(path)
+            self.notify("自訂詞彙", "改完存檔，下一句就生效（不用重啟）。")
+        except OSError as error:
+            log.warning("open vocabulary failed: %s", type(error).__name__)
+            self.notify("無法開啟詞彙檔", config.vocabulary_path())
 
     def _toggle_deepseek(self):
         config.set_deepseek(not config.deepseek_enabled())

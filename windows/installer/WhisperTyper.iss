@@ -3,7 +3,7 @@
 ; into the install folder (needs internet). Per-user install, no admin rights.
 ; No API key is bundled: each user sets their own from the tray menu.
 
-#define AppVersion "1.0.0"
+#define AppVersion "1.1.0"
 #ifndef UvExe
   #error Build with build.bat (it passes the uv.exe path).
 #endif
@@ -50,6 +50,11 @@ Source: "..\..\key_rejection.py"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\providers.py"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\speech_gate.py"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\vocabulary.py"; DestDir: "{app}"; Flags: ignoreversion
+; License files exist only at the root of the public repo (NoHandsIME); the private repo keeps
+; them under public/. Build the installer from the public repo so GPL terms ship with it.
+Source: "..\..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\ADDITIONAL-TERMS.md"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\CREDITS.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\WhisperTyper.pyw"; DestDir: "{app}\windows"; Flags: ignoreversion
 Source: "..\start.bat"; DestDir: "{app}\windows"; Flags: ignoreversion
 Source: "..\setup.bat"; DestDir: "{app}\windows"; Flags: ignoreversion

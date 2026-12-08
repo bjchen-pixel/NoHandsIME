@@ -98,7 +98,7 @@
 | 程式 | `windows/whispertyper_win/`：`app.py`（主流程、系統匣選單；`ProvidersAdapter` 接「服務與金鑰…」視窗，視窗本體在 `ui.py`）、`winio.py`（熱鍵 hook、剪貼簿、SendInput、UI Automation）、`pipeline.py`（轉接共用 `pipeline.transcribe` 與 `pipeline.process`：記憶體 WAV 送 Groq Whisper、失敗退本機 faster-whisper，潤飾支援 Groq／DeepSeek 並記下各階段片段與服務診斷紀錄）、`config.py`（`asr=groq\|local`、`polish=groq\|deepseek`、Groq／DeepSeek 金鑰查詢）、`ui.py`（狀態膠囊、結果視窗、Groq／DeepSeek 金鑰對話框）、各 `*_policy.py`（可測試的判斷） |
 | 安裝／啟動 | 一般使用者：`windows/installer/`（Inno Setup 腳本 `WhisperTyper.iss`＋`build.bat`，裝到 `%LOCALAPPDATA%\Programs\WhisperTyper`，附帶 uv 與原始碼，`build/`、`dist/` 不進 git）；開發：`windows/setup.bat`、`windows/start.bat`（細節見 [windows/README.md](../windows/README.md)）。改完程式後可點系統匣選單「重啟並載入程式」（以 `DETACHED_PROCESS \| CREATE_NEW_PROCESS_GROUP` 啟動 `pythonw.exe WhisperTyper.pyw --wait-pid <舊PID>`，新程序先以 `WaitForSingleObject` 等舊程序結束釋放 `Local\WhisperTyper.SingleInstance` mutex 後接手；紀錄同樣寫入 `%APPDATA%\WhisperTyper\whispertyper.log`） |
 | 登入自動啟動 | 系統匣選單寫入 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` |
-| 設定、金鑰、紀錄 | `%APPDATA%\WhisperTyper\`（`config`、`groq.key`、`deepseek.key`、`vocabulary.txt`、`whispertyper.log`）；金鑰讀取順序：環境變數（`GROQ_API_KEY`／`DEEPSEEK_API_KEY`）→ `.key` 檔 → Windows 認證管理員（`WhisperTyper`） |
+| 設定、金鑰、紀錄 | `%APPDATA%\WhisperTyper\`（`config`、`groq.key`、`deepseek.key`、`vocabulary.txt`、`whispertyper.log`）；詞彙檔由系統匣「自訂詞彙…」開啟（`config.ensure_vocabulary_file()` 沒有時先建範本）；金鑰讀取順序：環境變數（`GROQ_API_KEY`／`DEEPSEEK_API_KEY`）→ `.key` 檔 → Windows 認證管理員（`WhisperTyper`） |
 
 ## 四、測試
 

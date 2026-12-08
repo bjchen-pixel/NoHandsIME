@@ -15,7 +15,7 @@
 - 安裝檔不含任何 DeepSeek 金鑰；要用 AI 整理，從系統匣選單自己設定。
 - 解除安裝：「設定 → 應用程式」找 WhisperTyper。設定與金鑰（`%APPDATA%\WhisperTyper`、認證管理員）和已下載的模型會保留。
 
-製作安裝檔（開發者）：裝好 [Inno Setup 6](https://jrsoftware.org/isinfo.php)（`winget install JRSoftware.InnoSetup`），執行 `installer\build.bat`，產出在 `installer\dist\`。
+製作安裝檔（開發者）：裝好 [Inno Setup 6](https://jrsoftware.org/isinfo.php)（`winget install JRSoftware.InnoSetup`），在**公開版**（NoHandsIME）的資料夾執行 `installer\build.bat`，產出在 `installer\dist\`。安裝檔會附上 `LICENSE`、`ADDITIONAL-TERMS.md`、`CREDITS.md`。
 
 ## 從原始碼安裝（開發者）
 
@@ -54,7 +54,7 @@ start.bat
 - 錄音裡沒有人聲（太小聲或只有環境聲）時不送辨識、不出字，避免雲端辨識對靜音吐出「謝謝觀看」之類的字幕幻覺。
 - 金鑰在使用中被拒絕（過期、被撤銷）時跳通知，提醒到「服務與金鑰…」更換；這一句照規則退回本機辨識或規則整理。
 
-系統匣圖示：藍＝待命、紅＝錄音中、黃＝辨識中。右鍵選單可切換模式、開關「允許雲端 AI 潤飾」、開「服務與金鑰…」視窗、開機自動啟動、看記錄檔。
+系統匣圖示：藍＝待命、紅＝錄音中、黃＝辨識中。右鍵選單可切換模式、開關「允許雲端 AI 潤飾」、開「服務與金鑰…」視窗、「自訂詞彙…」、開機自動啟動、看記錄檔。
 
 ## 模式
 
@@ -84,7 +84,7 @@ start.bat
 ## 設定與記錄
 
 - 設定：`%APPDATA%\WhisperTyper\config`（`mode=raw|clean|ai`、`asr=groq|local`、`polish=groq|deepseek`、`deepseek=on|off`＝允許雲端 AI 潤飾）
-- 詞彙檔：`%APPDATA%\WhisperTyper\vocabulary.txt`（專有名詞、固定改正，例如讓「public」不被聽錯）
+- 詞彙檔：`%APPDATA%\WhisperTyper\vocabulary.txt`（系統匣「自訂詞彙…」開啟，沒有時會先建一份附範例的；專有名詞、固定改正，例如讓「public」不被聽錯。改完存檔下一句就生效）
 - 記錄：`%APPDATA%\WhisperTyper\whispertyper.log`（只記長度與耗時，不記內容與金鑰）
 - 換模型：環境變數 `WHISPERTYPER_MODEL`（例如 `small`、`medium`，或本機模型資料夾路徑）
 - 指定裝置：環境變數 `WHISPERTYPER_DEVICE=cpu`（不用顯示卡）／`cuda`／`auto`（預設）
