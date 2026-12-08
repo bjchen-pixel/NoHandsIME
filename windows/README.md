@@ -15,7 +15,7 @@
 - 安裝檔不含任何 DeepSeek 金鑰；要用 AI 整理，從系統匣選單自己設定。
 - 解除安裝：「設定 → 應用程式」找 WhisperTyper。設定與金鑰（`%APPDATA%\WhisperTyper`、認證管理員）和已下載的模型會保留。
 
-製作安裝檔（開發者）：裝好 [Inno Setup 6](https://jrsoftware.org/isinfo.php)（`winget install JRSoftware.InnoSetup`），在**公開版**（NoHandsIME）的資料夾執行 `installer\build.bat`，產出在 `installer\dist\`。安裝檔會附上 `LICENSE`、`ADDITIONAL-TERMS.md`、`CREDITS.md`。
+製作安裝檔（開發者）：裝好 [Inno Setup 6](https://jrsoftware.org/isinfo.php)（`winget install JRSoftware.InnoSetup`），在**公開版**（NoHandsIME）的資料夾執行 `installer\build.bat`，產出在 `installer\dist\`。安裝檔會附上 `LICENSE`、`ADDITIONAL-TERMS.md`、`CREDITS.md`。`build.bat` 會從微軟官方網址下載並驗證 Visual C++ 可轉發套件一起打包；安裝時若電腦的 VC++ 執行階段低於 14.40（新版辨識套件需要，太舊會一啟動就閃退），會詢問系統管理員權限後更新。用 `setup.bat` 開發安裝時不會自動更新，舊電腦請先裝 [VC++ 可轉發套件](https://aka.ms/vs/17/release/vc_redist.x64.exe)。
 
 ## 從原始碼安裝（開發者）
 

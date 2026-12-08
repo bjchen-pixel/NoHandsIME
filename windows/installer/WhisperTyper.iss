@@ -64,6 +64,10 @@ Source: "..\README.md"; DestDir: "{app}\windows"; Flags: ignoreversion
 Source: "..\whispertyper_win\*.py"; DestDir: "{app}\windows\whispertyper_win"; Flags: ignoreversion
 Source: "{#UvExe}"; DestDir: "{app}\windows"; DestName: "uv.exe"; Flags: ignoreversion
 Source: "build\WhisperTyper.ico"; DestDir: "{app}\windows"; Flags: ignoreversion
+; Microsoft Visual C++ 2015-2022 Redistributable (x64), downloaded and signature-checked by build.bat.
+; Current ctranslate2/onnxruntime wheels crash (access violation in MSVCP140.dll) on runtimes older
+; than 14.40, so it is installed only when the system copy is older (one UAC prompt).
+Source: "build\vc_redist.x64.exe"; DestDir: "{tmp}"; Flags: deleteafterinstall; Check: VCRedistNeeded
 
 [Icons]
 Name: "{autoprograms}\WhisperTyper"; Filename: "{app}\windows\start.bat"; WorkingDir: "{app}\windows"; IconFilename: "{app}\windows\WhisperTyper.ico"; Comment: "按右 Alt 語音輸入"; Flags: runminimized
@@ -109,6 +113,37 @@ begin
     end;
 end;
 
+{ True when System32's VC++ runtime is missing or older than 14.40. }
+function RuntimeTooOld(const FileName: String): Boolean;
+var
+  MS, LS: Cardinal;
+begin
+  Result := not GetVersionNumbers(ExpandConstant('{sys}\' + FileName), MS, LS) or (MS < ((14 shl 16) or 40));
+end;
+
+function VCRedistNeeded: Boolean;
+begin
+  Result := RuntimeTooOld('msvcp140.dll') or RuntimeTooOld('vcruntime140.dll');
+end;
+
+procedure InstallVCRedist;
+var
+  ResultCode: Integer;
+begin
+  if not VCRedistNeeded then
+    Exit;
+  WizardForm.StatusLabel.Caption := '正在更新 Microsoft Visual C++ 執行階段（會詢問系統管理員權限）……';
+  { 0 = installed, 1638 = a newer one is already there, 3010 = installed, reboot pending. }
+  if ShellExec('runas', ExpandConstant('{tmp}\vc_redist.x64.exe'), '/install /quiet /norestart', '',
+               SW_SHOW, ewWaitUntilTerminated, ResultCode)
+     and ((ResultCode = 0) or (ResultCode = 1638) or (ResultCode = 3010)) then
+    Exit;
+  MsgBox('Microsoft Visual C++ 執行階段沒有更新成功（代碼 ' + IntToStr(ResultCode) + '）。' + #13#10 +
+    '這台電腦的版本太舊，語音辨識可能一啟動就關閉。' + #13#10 +
+    '請到 https://aka.ms/vs/17/release/vc_redist.x64.exe 下載安裝後，再開啟 WhisperTyper。',
+    mbError, MB_OK);
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   ResultCode: Integer;
@@ -116,6 +151,7 @@ var
 begin
   if CurStep <> ssPostInstall then
     Exit;
+  InstallVCRedist;
   WizardForm.StatusLabel.Caption := '正在下載並安裝語音辨識元件（需要網路，約數分鐘；有 NVIDIA 顯示卡會多下載約 2 GB）……';
   SetupOk := Exec(ExpandConstant('{cmd}'),
     '/c ""' + ExpandConstant('{app}\windows\setup.bat') + '" /installer"',
