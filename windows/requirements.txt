@@ -1,4 +1,7 @@
 faster-whisper
+# Newer onnxruntime (seen with 1.32.0) crashes the process on import (access violation) on
+# Windows with an older Visual C++ runtime (14.24); faster-whisper's Silero VAD needs it.
+onnxruntime==1.20.1
 opencc
 sounddevice
 numpy
