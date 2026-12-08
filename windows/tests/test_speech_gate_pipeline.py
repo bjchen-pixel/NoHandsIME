@@ -53,6 +53,28 @@ class SpeechGatePipelineTests(unittest.TestCase):
         self.assertEqual(result.text, '你好')
         self.assertTrue(result.gate.send)
 
+    def test_windows_quiet_laptop_mic_speech_reaches_transcription(self):
+        t = np.arange(16000) / 16000
+        quiet = (0.002 * np.sqrt(2) * np.sin(2 * np.pi * 220 * t)).astype(np.float32)  # RMS ~0.002
+        local = Recorder()
+        result = pipeline.transcribe(
+            quiet, asr='local', local_decode=local,
+            speech_detector=lambda audio: [{'start': 0, 'end': 16000}])
+        self.assertNotEqual(result.engine, 'speech_gate')
+        self.assertEqual(local.calls, 1)
+        self.assertTrue(result.gate.send)
+
+    def test_windows_all_zero_audio_is_still_blocked_quiet(self):
+        local = Recorder()
+        result = pipeline.transcribe(
+            np.zeros(16000, dtype=np.float32), asr='local', local_decode=local,
+            speech_detector=lambda audio: [{'start': 0, 'end': 16000}])
+        self.assertEqual(local.calls, 0)
+        self.assertEqual(result.gate.reason, 'quiet')
+
+    def test_windows_threshold_constant(self):
+        self.assertEqual(pipeline.WINDOWS_RMS_THRESHOLD, 0.0005)
+
     def test_without_detector_behaviour_is_unchanged(self):
         local = Recorder()
         result = pipeline.transcribe(

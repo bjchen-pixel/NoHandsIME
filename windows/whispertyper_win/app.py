@@ -250,7 +250,7 @@ class App:
             result = self.session.toggle(time.monotonic())
         if result == "start":
             try:
-                self.recorder.start()
+                self.recorder.start(on_first_audio=self._play_ready_cue)
             except Exception as error:
                 log.exception("microphone failed")
                 with self.session_lock:
@@ -283,6 +283,13 @@ class App:
                     self.ui.call(self.ui.show_status, None)
         elif result == "busy_notice":
             self.notify("WhisperTyper", "還在辨識上一段，請稍候")
+
+    def _play_ready_cue(self):
+        """Soft system sound once the microphone delivers audio: "you can speak now".
+        Called on the audio thread; SND_ASYNC returns at once. No sound file → silent."""
+        import winsound
+        path = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "Media", "Speech On.wav")
+        winsound.PlaySound(path, winsound.SND_FILENAME | winsound.SND_ASYNC | winsound.SND_NODEFAULT)
 
     def _cancel(self):
         with self.session_lock:

@@ -79,6 +79,16 @@
 | Linux (GNOME) | 変換（Henkan） |
 | Windows | 右邊 Alt（規劃中） |
 
+## 開始錄音提示音（2026-12-08 定）
+
+按下熱鍵後，**麥克風真的開始收到聲音才播一聲輕的系統提示音**。使用者聽到這聲就可以開口，不必看螢幕。不可以在打開麥克風之前先播：打開麥克風要 0.2～0.6 秒（Windows 筆電實測），先播會讓使用者以為已經在錄，開頭的字就漏掉了。
+
+| 平台 | 何時播 | 聲音 |
+|------|--------|------|
+| Mac | `AVAudioRecorder.record()` 成功後 | 系統音 Tink |
+| Linux | `pw-record` 寫出的檔案大小超過檔頭（`voicetyper.py` 的 `wait_for_audio`） | `freedesktop/stereo/message.oga`，用 `pw-play` 播 |
+| Windows | 錄音回呼收到第一段聲音（`recorder.py` 的 `on_first_audio`） | `C:\Windows\Media\Speech On.wav` |
+
 ## 模式
 
 - `raw`：過濾後的辨識原文

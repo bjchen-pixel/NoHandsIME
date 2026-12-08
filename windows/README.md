@@ -5,7 +5,19 @@
 按**右邊 Alt** 開始錄音，再按一次結束 → 辨識（Groq 雲端或本機）→（可選）AI 整理 → 有游標就貼上，沒有就複製並跳出文字視窗。
 行為對齊 [`../shared/RULES.md`](../shared/RULES.md)。
 
-## 安裝（第一次）
+## 用安裝檔安裝（給一般使用者）
+
+執行 `WhisperTyper-Setup-<版本>.exe`（約 16 MB），一路按「下一步」。
+
+- 不需要系統管理員權限，裝在 `%LOCALAPPDATA%\Programs\WhisperTyper`。
+- 安裝時會下載 Python 3.12 與辨識元件，**需要網路**，約數分鐘；有 NVIDIA 顯示卡會再多下載約 2 GB。
+- 沒有數位簽章：Windows 跳出「已保護您的電腦」時，按「其他資訊 → 仍要執行」。
+- 安裝檔不含任何 DeepSeek 金鑰；要用 AI 整理，從系統匣選單自己設定。
+- 解除安裝：「設定 → 應用程式」找 WhisperTyper。設定與金鑰（`%APPDATA%\WhisperTyper`、認證管理員）和已下載的模型會保留。
+
+製作安裝檔（開發者）：裝好 [Inno Setup 6](https://jrsoftware.org/isinfo.php)（`winget install JRSoftware.InnoSetup`），執行 `installer\build.bat`，產出在 `installer\dist\`。
+
+## 從原始碼安裝（開發者）
 
 需求：Windows 10/11、[uv](https://docs.astral.sh/uv/)（`winget install astral-sh.uv`）。
 

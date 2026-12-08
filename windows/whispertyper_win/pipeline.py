@@ -100,12 +100,19 @@ def count_segment_stats(raw):
     return len(segments), dropped
 
 
+# Laptop mic arrays record real speech near RMS 0.002, far below the Linux-calibrated 0.005.
+# The VAD does the real speech check, so the RMS gate only needs to drop digital silence.
+# Linux keeps speech_gate.RMS_THRESHOLD (0.005).
+WINDOWS_RMS_THRESHOLD = 0.0005
+
+
 def transcribe(audio, *, asr='groq', groq_key=None, local_decode, vocab_path=None,
                opener=urllib.request.urlopen, log=None, speech_detector=None):
     """Run shared pipeline.transcribe (Groq -> local fallback) and return segment stats."""
     gate = None
     if speech_detector is not None:
-        gate = speech_gate.check_speech(audio, detector=speech_detector)
+        gate = speech_gate.check_speech(audio, detector=speech_detector,
+                                       rms_threshold=WINDOWS_RMS_THRESHOLD)
         if not gate.send:
             return WinTranscribeResult('', 'speech_gate', False, 0, 0, None, gate)
     loaded = vocabulary.load_vocabulary(vocab_path, log=log) if vocab_path else None

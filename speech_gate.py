@@ -8,11 +8,11 @@ RMS_THRESHOLD = 0.005
 SpeechCheck = namedtuple('SpeechCheck', 'send reason rms segments')
 
 
-def check_speech(audio, *, detector):
+def check_speech(audio, *, detector, rms_threshold=RMS_THRESHOLD):
     if len(audio) == 0:
         return SpeechCheck(False, 'empty', 0.0, 0)
     rms = float(np.sqrt(np.mean(np.square(audio, dtype=np.float64))))
-    if rms < RMS_THRESHOLD:
+    if rms < rms_threshold:
         return SpeechCheck(False, 'quiet', rms, 0)
     try:
         segments = list(detector(audio) or [])

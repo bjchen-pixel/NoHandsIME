@@ -41,6 +41,39 @@ MODEL_DIR = os.environ.get("VOICETYPER_MODEL", "")
 RUNTIME = os.environ.get("XDG_RUNTIME_DIR", "/tmp")
 SOCK = os.path.join(RUNTIME, "voicetyper.sock")
 WAV = os.path.join(RUNTIME, "voicetyper-rec.wav")
+# Soft "you can speak now" sound, played once pw-record actually writes audio.
+READY_SOUND = "/usr/share/sounds/freedesktop/stereo/message.oga"
+
+
+def wait_for_audio(path, still_recording, timeout=3.0, poll=0.01,
+                   getsize=os.path.getsize, sleep=time.sleep, clock=time.monotonic):
+    """True once the file at path grows past its first observed size (the header
+    pw-record writes on open), i.e. the microphone is delivering sound. False on
+    timeout or when still_recording() turns false (stopped or cancelled)."""
+    baseline = None
+    deadline = clock() + timeout
+    while clock() < deadline and still_recording():
+        try:
+            size = getsize(path)
+        except OSError:
+            size = None
+        if size is not None:
+            if baseline is None:
+                baseline = size
+            elif size > baseline:
+                return True
+        sleep(poll)
+    return False
+
+
+def play_ready_sound():
+    if not os.path.exists(READY_SOUND):
+        return
+    try:
+        subprocess.Popen(["pw-play", READY_SOUND],
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError:
+        pass
 # v2 development: keep the newest recordings + transcripts for accuracy benchmarks.
 ARCHIVE_DIR = os.path.join(HOME, ".local/share/voicetyper/recordings")
 PROMPT = None  # 不用 initial_prompt：靜音時模型會把提示詞當成辨識結果念出來
@@ -670,6 +703,15 @@ class Daemon:
         self.t0 = time.time()
         self.state = "recording"
         log("recording")
+        rec = self.rec
+        threading.Thread(target=self.ready_cue, args=(rec,), daemon=True).start()
+
+    def ready_cue(self, rec):
+        """Play the ready sound once this recording's audio really flows."""
+        t = time.time()
+        if wait_for_audio(WAV, lambda: self.rec is rec and self.state == "recording"):
+            play_ready_sound()
+            log("mic ready after %.0f ms" % ((time.time() - t) * 1000))
 
     def stop_rec(self):
         if self.rec:

@@ -26,7 +26,7 @@
 | 潤飾 | **Groq Qwen 3.8-27B**（`cloud_polish.py`），失敗退回規則整理 | 同 Linux | **DeepSeek**（`pipeline.py`），第一版規則 |
 | 詞彙檔 | `~/.config/voicetyper/vocabulary.txt`（`vocabulary.py`） | `~/.config/whispertyper/vocabulary.txt`＋Swift 選單詞彙 | 無 |
 | 簡繁轉換 | `s2tw`（只轉字） | `s2twp`（共用 `text_processing.py`，會把「權限」改成「許可權」） | `s2twp` |
-| **送字** | **IBus 臨時切到自己的引擎 → `commit_text` → 切回原引擎（新酷音）** | **TIS 臨時切到自製輸入法 WhisperTyperIM → `insertText` → 切回原輸入法（注音或 ABC）** | UIA 查焦點（`output_policy.py`）→ 剪貼簿 → `SendInput` Ctrl+V |
+| **送字** | **IBus 臨時切到自己的引擎 → `commit_text` → 切回原引擎（新酷音）** | **TIS 臨時切到自製輸入法 WhisperTyperIM → `insertText` → 切回原輸入法（注音或 ABC）** | UIA 查焦點（`output_policy.py`）→ 剪貼簿 → `SendInput` Ctrl+V（TSF 輸入法 2026-12-08 驗證通過、尚未接上，見下方〈Windows〉） |
 | 密碼欄 | 輸入框宣告的用途是密碼／PIN → 不送字，改跳提示視窗 | 切換前、拿到輸入框後各查一次「安全輸入」，是就不送字、不貼上，改跳結果視窗（查不到也當成密碼欄） | UIA 判斷 → 不貼 |
 | 退路 | IBus 不在、引擎拿不到焦點 → 舊的 AT-SPI＋ydotool 貼上 → 再不行就複製＋zenity 視窗 | 輸入法不在、拿不到輸入框 → 舊的 AX＋Cmd+V → 再不行就複製＋結果視窗 | 複製＋結果視窗 |
 | 需要的權限 | 無特殊權限（IBus 本來就是使用者的輸入法框架） | 輔助使用（熱鍵 CGEventTap 與退路仍要）；輸入法要在「系統設定 → 鍵盤 → 輸入方式」加入一次 | 無；但送不進以系統管理員身分執行的視窗（UIPI） |
@@ -118,9 +118,29 @@
 - 簡繁轉換 `s2twp` → `s2tw`（Linux 2026-11-14 改的，理由見 PLAN〈目前進度〉）。改共用的 `text_processing.py` 也會影響 Windows。
 - 確認後端已經用 Groq **large-v3**（`git pull` 後重啟後端）。
 
-## Windows：之後再說
+## Windows：TSF 輸入法驗證通過（2026-12-08）
 
-方向是做成 **TSF 文字服務**（Windows 的系統輸入法架構；OpenLess 在 Windows 就是這樣做，AGPL，只參考做法）。Windows 目前連辨識和潤飾都還是第一版（本機辨識＋DeepSeek），要跟進的話，建議先接 Groq 與詞彙檔（共用模組可以直接用），送字架構最後再換。
+驗證程式在 [windows/tsf_spike/](../windows/tsf_spike/)（C++，**還沒接進主程式**）。做了兩種 TSF 文字服務，用本機通道（named pipe `\\.\pipe\WhisperTyperTip-<pid>-<tid>`）把文字交給前景程式裡的那一份，再由它用 edit session（`ITfInsertAtSelection`）插在游標處。
+
+| 項目 | 鍵盤類（像 Mac：臨時切過去再切回） | **語音類（`GUID_TFCAT_TIP_SPEECH`，不切換）** |
+|---|---|---|
+| 記事本 | 可以 | 可以 |
+| VS Code（Electron） | 可以，連送 10 次全對 | 可以 |
+| Chrome（Chromium） | 可以 | 可以 |
+| 微軟注音組字中送字 | 沒測 | 不吃字，送的字接在組字後面 |
+| 每次花多久 | 約 100 毫秒（切換 `tipctl.exe` ×2＋插入 4–21 毫秒） | **2–9 毫秒** |
+| 使用者的輸入法 | 臨時切走（`ActivateProfile` 加 `TF_IPPMF_FORSESSION`），送完切回 | **完全不動** |
+
+**結論：採用語音類。** 註冊之後它會自動跟微軟注音一起載入每個有 TSF 的執行緒（註冊後立刻在 14 個程式、21 個執行緒出現，包括 Chrome、VS Code、記事本、Office、檔案總管），送字不用切換輸入法。這比 Linux（IBus）和 Mac（IMK）都簡單，那兩邊都還要臨時切換。
+
+驗證時發現的事：
+
+- **TSF 不擋密碼框**：Chrome 的 `<input type=password>` 也照樣插進去。目前決定先不處理（很少用）；正式版要處理的話，是讀欄位的 input scope（`GUID_PROP_INPUTSCOPE`，`IS_PASSWORD` 等），標成密碼就不送。
+- **處理 TSF 的執行緒不一定是視窗的執行緒**：新版記事本的前景視窗執行緒是 35652，TSF 卻在 20092。所以通道名稱要帶 pid，用「前景程式的 pid」找，不能只靠視窗的執行緒 id。
+- 註冊要系統管理員權限（`regsvr32`，寫 HKLM）；DLL 會被載入到每個打字的程式裡，**已載入時檔案被鎖住**，更新要換檔名重新註冊，或請使用者重開那些程式。
+- 只做了 64 位元；32 位元的程式要另外編一份 32 位元 DLL。以系統管理員身分執行的程式、Store（AppContainer）程式還沒測。
+
+下一步（正式版切片，還沒開始）：主程式改由這條通道送字，取代 UIA＋Ctrl+V；通道找不到或送失敗，就退回現在的「剪貼簿＋通知」。安裝程式要負責註冊與移除。
 
 ## 自動啟動與自動恢復（三平台共用規則，2026-12-05）
 

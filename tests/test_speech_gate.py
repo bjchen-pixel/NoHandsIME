@@ -81,6 +81,36 @@ class SpeechGateTests(unittest.TestCase):
         self.assertEqual(result.reason, 'detector_error')
 
 
+class CustomThresholdTests(unittest.TestCase):
+    def test_lower_threshold_lets_rms_0_002_reach_detector(self):
+        audio = loud(1.0, 0.002 * np.sqrt(2))  # RMS ~0.002
+        detector = SpyDetector([{'start': 0, 'end': 16000}])
+        result = speech_gate.check_speech(audio, detector=detector, rms_threshold=0.0005)
+        self.assertTrue(result.send)
+        self.assertEqual(result.reason, 'ok')
+        self.assertEqual(detector.calls, 1)
+
+    def test_lower_threshold_follows_detector_when_no_segments(self):
+        audio = loud(1.0, 0.002 * np.sqrt(2))
+        result = speech_gate.check_speech(audio, detector=SpyDetector([]), rms_threshold=0.0005)
+        self.assertFalse(result.send)
+        self.assertEqual(result.reason, 'no_speech')
+
+    def test_audio_below_custom_threshold_is_still_quiet(self):
+        detector = SpyDetector([{'start': 0, 'end': 100}])
+        for audio in (np.zeros(16000, dtype=np.float32), loud(1.0, 0.0001 * np.sqrt(2))):
+            result = speech_gate.check_speech(audio, detector=detector, rms_threshold=0.0005)
+            self.assertFalse(result.send)
+            self.assertEqual(result.reason, 'quiet')
+        self.assertEqual(detector.calls, 0)
+
+    def test_default_threshold_unchanged_rms_0_002_is_quiet(self):
+        detector = SpyDetector([{'start': 0, 'end': 100}])
+        result = speech_gate.check_speech(loud(1.0, 0.002 * np.sqrt(2)), detector=detector)
+        self.assertEqual(result.reason, 'quiet')
+        self.assertEqual(detector.calls, 0)
+
+
 class FasterWhisperDetectorTests(unittest.TestCase):
     def test_uses_mac_matching_vad_options_and_lazy_import(self):
         import sys
