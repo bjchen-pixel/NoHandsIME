@@ -15,6 +15,10 @@ Chrome、VS Code、Electron 程序都能输入，不改你的剪贴板，也不�
 
 <sub>实际口述：“那个帮我记一下明天下午3点，哦不对改成4点半要跟客户开会，记得把简报文件带过去” → 去掉语气词、只保留改口后的说法、补上标点，约 1 秒上屏；全程输入法停在注音（右上角“注”）。</sub>
 
+![翻译输出演示：说中文，光标处直接输出英文，再切换成日文](docs/demo-translate.gif)
+
+<sub>v1.3.0 翻译输出（示意动画，译文是实际发给 Groq 得到的结果）：同一句中文口述，菜单“翻译输出”选英文就输出英文、选日文就输出日文，“呃”“那个”这类口头语会先整理掉。</sub>
+
 [![tests](https://github.com/bjchen-pixel/NoHandsIME/actions/workflows/test.yml/badge.svg)](https://github.com/bjchen-pixel/NoHandsIME/actions/workflows/test.yml) [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue.svg)](LICENSE)
 
 macOS ✅ · Linux（GNOME / IBus）✅ · Windows 基本可用 · 免费 Groq API · 可完全离线 · GPL-3.0

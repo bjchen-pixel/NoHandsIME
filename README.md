@@ -15,6 +15,10 @@ Chrome、VS Code、Electron 程式都打得進去，不改你的剪貼簿，不�
 
 <sub>實際口述：「那個幫我記一下明天下午3點，哦不對改成4點半要跟客戶開會，記得把簡報檔案帶過去」→ 去掉贅字、只留改口後的說法、補上標點，約 1 秒打進游標；全程輸入法停在注音（右上角「注」）。</sub>
 
+![翻譯輸出示範：講中文，游標處直接打出英文，再切成日文](docs/demo-translate.gif)
+
+<sub>v1.3.0 翻譯輸出（示意動畫，譯文是實際送進 Groq 得到的結果）：同一句中文口述，選單「翻譯輸出」選英文就打出英文、選日文就打出日文，口頭的「呃」「那個」一樣會先整理掉。</sub>
+
 [![tests](https://github.com/bjchen-pixel/NoHandsIME/actions/workflows/test.yml/badge.svg)](https://github.com/bjchen-pixel/NoHandsIME/actions/workflows/test.yml) [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue.svg)](LICENSE)
 
 macOS ✅ · Linux（GNOME / IBus）✅ · Windows 基礎可用 · 免費 Groq API · 可完全離線 · GPL-3.0  

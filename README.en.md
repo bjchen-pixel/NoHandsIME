@@ -15,6 +15,10 @@ It types into Chrome, VS Code and Electron apps, leaves your clipboard alone, an
 
 <sub>Dictated (in Mandarin): "Um, note that tomorrow at 3 pm, oh no, make it 4:30, I meet a client; remember to bring the slides" → fillers removed, only the corrected time kept, punctuation added, typed into the cursor in about 1 second, with the IME left on Zhuyin the whole time (the 「注」 indicator, top right).</sub>
 
+![Translate output demo: speak Mandarin, English appears at the cursor, then Japanese](docs/demo-translate.gif)
+
+<sub>v1.3.0 translate output (illustrative animation; the translations are real Groq outputs): the same spoken Mandarin sentence comes out in English or Japanese depending on the 翻譯輸出 (Translate output) menu, with fillers like 呃 and 那個 removed first.</sub>
+
 [![tests](https://github.com/bjchen-pixel/NoHandsIME/actions/workflows/test.yml/badge.svg)](https://github.com/bjchen-pixel/NoHandsIME/actions/workflows/test.yml) [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue.svg)](LICENSE)
 
 macOS ✅ · Linux (GNOME / IBus) ✅ · Windows: basic · Free Groq API · Fully offline mode · GPL-3.0

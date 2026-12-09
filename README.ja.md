@@ -15,6 +15,10 @@ Chrome、VS Code、Electron アプリにも入力でき、クリップボード�
 
 <sub>実際の口述（中国語）：「えーと、明日の午後 3 時、あ、違う、4 時半にお客さんと打ち合わせ、資料を持っていくのを忘れずに」→ フィラーを削除し、言い直した後の内容だけを残し、句読点を補って約 1 秒で入力。IME はずっと注音のまま（右上の「注」）。</sub>
 
+![翻訳出力のデモ：中国語で話すとカーソル位置に英語、続いて日本語が入る](docs/demo-translate.gif)
+
+<sub>v1.3.0 の翻訳出力（イメージ動画。訳文は実際に Groq に送って得た結果）：同じ中国語の口述が、メニュー「翻譯輸出」の設定に応じて英語や日本語で入力されます。「呃」「那個」のようなつなぎ言葉は先に取り除かれます。</sub>
+
 [![tests](https://github.com/bjchen-pixel/NoHandsIME/actions/workflows/test.yml/badge.svg)](https://github.com/bjchen-pixel/NoHandsIME/actions/workflows/test.yml) [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue.svg)](LICENSE)
 
 macOS ✅ · Linux（GNOME / IBus）✅ · Windows 基本機能のみ · 無料の Groq API · 完全オフラインモードあり · GPL-3.0

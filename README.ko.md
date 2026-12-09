@@ -15,6 +15,10 @@ Chrome, VS Code, Electron 앱에서도 입력되고, 클립보드를 건드리�
 
 <sub>실제 구술(중국어): "음, 내일 오후 3시, 아니 4시 반으로 고쳐서 고객 미팅 있다고 적어 줘, 발표 자료 챙기는 것도 잊지 말고" → 군말을 지우고 고쳐 말한 내용만 남기고 문장 부호를 붙여 약 1초 만에 입력. 입력기는 내내 주음 상태(오른쪽 위 「注」).</sub>
 
+![번역 출력 데모: 중국어로 말하면 커서 위치에 영어, 이어서 일본어가 입력됨](docs/demo-translate.gif)
+
+<sub>v1.3.0 번역 출력 (예시 애니메이션. 번역문은 실제로 Groq에 보내 얻은 결과): 같은 중국어 구술이 메뉴 "翻譯輸出"(번역 출력) 설정에 따라 영어나 일본어로 입력됩니다. "呃", "那個" 같은 군말은 먼저 정리됩니다.</sub>
+
 [![tests](https://github.com/bjchen-pixel/NoHandsIME/actions/workflows/test.yml/badge.svg)](https://github.com/bjchen-pixel/NoHandsIME/actions/workflows/test.yml) [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue.svg)](LICENSE)
 
 macOS ✅ · Linux (GNOME / IBus) ✅ · Windows 기본 기능 · 무료 Groq API · 완전 오프라인 모드 · GPL-3.0
