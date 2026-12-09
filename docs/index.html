@@ -2,12 +2,42 @@
 <html lang="zh-Hant">
 <head>
 <meta charset="utf-8">
-<title>NoHandsIME 使用說明書</title>
+<title>NoHandsIME 使用說明書 · User Guide</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="refresh" content="0; url=manual/NoHandsIME-%E4%BD%BF%E7%94%A8%E8%AA%AA%E6%98%8E%E6%9B%B8.html">
-<link rel="canonical" href="manual/NoHandsIME-%E4%BD%BF%E7%94%A8%E8%AA%AA%E6%98%8E%E6%9B%B8.html">
+<script>
+(function () {
+  var files = {
+    "zh-TW": "NoHandsIME-使用說明書.html",
+    "zh-CN": "NoHandsIME-使用说明书.html",
+    "en": "NoHandsIME-User-Guide.html",
+    "ja": "NoHandsIME-取扱説明書.html",
+    "ko": "NoHandsIME-사용설명서.html"
+  };
+  function pick(tag) {
+    tag = (tag || "").toLowerCase();
+    if (tag.indexOf("zh") === 0) {
+      return /^zh-(cn|sg|hans)/.test(tag) ? "zh-CN" : "zh-TW";
+    }
+    var base = tag.split("-")[0];
+    return files[base] ? base : null;
+  }
+  var langs = navigator.languages || [navigator.language];
+  var code = "en";
+  for (var i = 0; i < langs.length; i++) {
+    var c = pick(langs[i]);
+    if (c) { code = c; break; }
+  }
+  location.replace("manual/" + encodeURIComponent(files[code]));
+})();
+</script>
+<noscript><meta http-equiv="refresh" content="0; url=manual/NoHandsIME-%E4%BD%BF%E7%94%A8%E8%AA%AA%E6%98%8E%E6%9B%B8.html"></noscript>
 </head>
 <body>
-<p>正在開啟使用說明書…若沒有自動跳轉，請<a href="manual/NoHandsIME-%E4%BD%BF%E7%94%A8%E8%AA%AA%E6%98%8E%E6%9B%B8.html">點這裡</a>。</p>
+<p>使用說明書 · User Guide:
+<a href="manual/NoHandsIME-%E4%BD%BF%E7%94%A8%E8%AA%AA%E6%98%8E%E6%9B%B8.html">繁體中文</a> ·
+<a href="manual/NoHandsIME-%E4%BD%BF%E7%94%A8%E8%AF%B4%E6%98%8E%E4%B9%A6.html">简体中文</a> ·
+<a href="manual/NoHandsIME-User-Guide.html">English</a> ·
+<a href="manual/NoHandsIME-%E5%8F%96%E6%89%B1%E8%AA%AC%E6%98%8E%E6%9B%B8.html">日本語</a> ·
+<a href="manual/NoHandsIME-%EC%82%AC%EC%9A%A9%EC%84%A4%EB%AA%85%EC%84%9C.html">한국어</a></p>
 </body>
 </html>

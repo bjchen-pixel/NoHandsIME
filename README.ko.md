@@ -3,9 +3,9 @@
 [繁體中文](README.md) · [English](README.en.md) · [简体中文](README.zh-CN.md) · [日本語](README.ja.md) · **한국어**
 
 > [!IMPORTANT]
-> 👉 **처음 오셨거나 코딩을 모르신다면 여기서 시작하세요 → [초보자 설치 안내 (그림 설명서)](https://bjchen-pixel.github.io/NoHandsIME/)**
+> 👉 **처음 오셨거나 코딩을 모르신다면 여기서 시작하세요 → [초보자 설치 안내 (그림 설명서)](https://bjchen-pixel.github.io/NoHandsIME/manual/NoHandsIME-%EC%82%AC%EC%9A%A9%EC%84%A4%EB%AA%85%EC%84%9C.html)**
 >
-> 아래 코드는 몰라도 됩니다. 설명서에 준비된 문장을 AI 어시스턴트(Claude, ChatGPT 등)에 붙여 넣으면 단계별로 설치해 줍니다. 설명서는 번체 중국어입니다 (번역도 AI 어시스턴트에게 맡길 수 있습니다). [PDF](docs/manual/NoHandsIME-使用說明書.pdf)
+> 아래 코드는 몰라도 됩니다. 설명서에 준비된 문장을 AI 어시스턴트(Claude, ChatGPT 등)에 붙여 넣으면 단계별로 설치해 줍니다. [PDF](docs/manual/NoHandsIME-사용설명서.pdf)
 
 **입력기(IME)를 늘 켜 두고 쓰는 사람을 위한 음성 입력. 말을 마치면 바로 글자가 입력됩니다.**
 단축키를 누르고 말하기 → AI가 읽기 좋은 문장으로 다듬기 → 운영체제 입력기를 통해 커서 위치에 바로 입력.
@@ -24,7 +24,7 @@ Chrome, VS Code, Electron 앱에서도 입력되고, 클립보드를 건드리�
 macOS ✅ · Linux (GNOME / IBus) ✅ · Windows 기본 기능 · 무료 Groq API · 완전 오프라인 모드 · GPL-3.0
 *Powered by OpenAI Whisper & Groq (비공식 프로젝트)*
 
-> **현재 지원 언어:** 문장 다듬기와 출력은 **대만 중국어(번체)에 맞춰 조정**되어 있어, 한국어로 말해도 지금은 번체 중국어용 처리가 적용됩니다. 한국어·일본어·간체 중국어 지원은 로드맵에 있습니다. 아래에서 설명하는 "운영체제 입력기를 통한 입력" 방식 자체는 언어와 무관하므로, 한국어 지원에 함께해 주실 분을 환영합니다.
+> **현재 지원 언어:** 문장 다듬기와 출력은 **대만 중국어(번체)에 맞춰 조정**되어 있어, 한국어로 말해도 지금은 번체 중국어용 처리가 적용됩니다. v1.3.0부터는 「번역 출력」으로 중국어로 말하고 영어·일본어·한국어로 입력할 수 있습니다. 한국어로 말하기와 간체 중국어 출력은 로드맵에 있습니다. 아래에서 설명하는 "운영체제 입력기를 통한 입력" 방식 자체는 언어와 무관하므로, 한국어 지원에 함께해 주실 분을 환영합니다.
 
 
 ---
@@ -76,7 +76,7 @@ macOS ✅ · Linux (GNOME / IBus) ✅ · Windows 기본 기능 · 무료 Groq AP
 
 ## 시작하기와 문서
 
-- **일반 사용자 설치 안내**: **[그림 설명서](https://bjchen-pixel.github.io/NoHandsIME/)** ([PDF](docs/manual/NoHandsIME-使用說明書.pdf))를 보세요. AI 어시스턴트에게 그대로 붙여 넣으면 되는 설치 안내가 들어 있습니다 (번체 중국어. 단계 번역은 AI 어시스턴트에게 맡길 수 있습니다).
+- **일반 사용자 설치 안내**: **[그림 설명서](https://bjchen-pixel.github.io/NoHandsIME/manual/NoHandsIME-%EC%82%AC%EC%9A%A9%EC%84%A4%EB%AA%85%EC%84%9C.html)** ([PDF](docs/manual/NoHandsIME-사용설명서.pdf))를 보세요. AI 어시스턴트에게 그대로 붙여 넣으면 되는 설치 안내가 들어 있습니다 (영어·중국어·일본어판도 있습니다).
 - **개발자·아키텍처 문서** (번체 중국어):
   - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): 디렉터리 구조, 공통 모듈, 플랫폼별 구조
   - [docs/PLATFORMS.md](docs/PLATFORMS.md): Linux `IBus`와 macOS `Input Method Kit` 입력 방식 비교

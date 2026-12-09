@@ -1,0 +1,1093 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NoHandsIME 音声入力 取扱説明書</title>
+<style>
+:root {
+  --paper: #fbf9f5;
+  --card: #ffffff;
+  --cream: #f3efe6;
+  --cream-deep: #e7e0d2;
+  --ink: #231f1c;
+  --ink-soft: #4a433d;
+  --ink-muted: #786f66;
+  --terracotta: #b84a27;
+  --terracotta-soft: #fcf1ed;
+  --terracotta-line: #edc7b9;
+  --sage: #2b6cb0;
+  --forest: #2b6752;
+  --forest-soft: #edf6f2;
+  --forest-line: #bcdbd0;
+  --amber: #9c5700;
+  --amber-soft: #fef6e6;
+  --amber-line: #f2d49b;
+  --serif: "Hiragino Mincho ProN", "Yu Mincho", "Noto Serif CJK JP", Georgia, serif;
+  --sans: "Hiragino Sans", "Yu Gothic", "Meiryo", "Noto Sans CJK JP", system-ui, sans-serif;
+  --mono: "Noto Sans Mono CJK JP", "Cascadia Mono", Consolas, monospace;
+}
+
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: #ebe6dc;
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: 15px;
+  line-height: 1.72;
+  -webkit-font-smoothing: antialiased;
+}
+
+.magazine {
+  max-width: 940px;
+  margin: 28px auto 68px;
+  background: var(--paper);
+  padding: 44px 48px 56px;
+  box-shadow: 0 14px 44px rgba(35, 31, 28, 0.09);
+  border: 1px solid var(--cream-deep);
+}
+
+/* Back to the project home (screen only) */
+.home-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  margin: -20px 0 18px;
+  padding: 10px 16px;
+  background: var(--terracotta-soft);
+  border: 1px solid var(--terracotta-line);
+  border-radius: 10px;
+  font-family: var(--sans);
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--terracotta);
+  text-decoration: none;
+}
+.lang-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin: -8px 0 18px;
+  font-family: var(--sans);
+  font-size: 14px;
+  color: var(--ink-soft);
+}
+.lang-bar a { color: var(--terracotta); font-weight: 600; text-decoration: none; }
+.lang-bar a:hover { text-decoration: underline; }
+.lang-bar b { color: var(--ink); }
+.home-bar:hover { background: #f8e2d9; }
+.home-bar small { font-weight: 500; color: var(--ink-soft); font-size: 13px; }
+
+/* Editorial Masthead */
+.masthead {
+  border-top: 3px solid var(--ink);
+  border-bottom: 1px solid var(--ink);
+  padding: 10px 0;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  color: var(--ink-soft);
+  font-weight: 600;
+}
+.masthead-brand {
+  color: var(--terracotta);
+  font-weight: 800;
+}
+
+.cover-lead {
+  padding: 26px 0 24px;
+  border-bottom: 2px double var(--cream-deep);
+  display: grid;
+  grid-template-columns: 1fr 220px;
+  gap: 28px;
+  align-items: center;
+}
+.cover-lead h1 {
+  font-family: var(--serif);
+  font-size: 31px;
+  line-height: 1.32;
+  font-weight: 900;
+  margin: 0 0 10px;
+  color: var(--ink);
+  letter-spacing: 0.01em;
+}
+.cover-lead .tagline {
+  font-size: 15.5px;
+  color: var(--ink-soft);
+  margin: 0;
+  line-height: 1.65;
+}
+.spec-ticket {
+  background: var(--cream);
+  border: 1px solid var(--cream-deep);
+  border-radius: 10px;
+  padding: 13px 15px;
+  font-size: 12.2px;
+  line-height: 1.6;
+  color: var(--ink-soft);
+  print-color-adjust: exact;
+  -webkit-print-color-adjust: exact;
+}
+.spec-ticket div + div {
+  margin-top: 5px;
+  padding-top: 5px;
+  border-top: 1px dashed var(--cream-deep);
+}
+.spec-ticket b { color: var(--ink); }
+
+/* Three Golden Rules Ribbon */
+.intro-ribbon {
+  margin: 22px 0 26px;
+}
+.ribbon-heading {
+  font-family: var(--serif);
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--terracotta);
+  letter-spacing: 0.05em;
+  margin-bottom: 11px;
+}
+.trio-notes {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+}
+.note-card {
+  background: var(--card);
+  border: 1px solid var(--cream-deep);
+  border-top: 4px solid var(--forest);
+  border-radius: 8px;
+  padding: 15px 16px;
+  break-inside: avoid;
+  page-break-inside: avoid;
+  print-color-adjust: exact;
+  -webkit-print-color-adjust: exact;
+}
+.note-card.accent { border-top-color: var(--terracotta); background: #fffdfb; }
+.note-num {
+  font-family: var(--serif);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ink-muted);
+  margin-bottom: 4px;
+}
+.note-card.accent .note-num { color: var(--terracotta); }
+.note-title {
+  font-family: var(--serif);
+  font-size: 15.5px;
+  font-weight: 800;
+  line-height: 1.4;
+  color: var(--ink);
+  margin-bottom: 6px;
+}
+.note-body {
+  font-size: 13px;
+  color: var(--ink-soft);
+  line-height: 1.62;
+}
+
+/* Two-Column Editorial Chapter Layout */
+.chapter {
+  display: grid;
+  grid-template-columns: 185px 1fr;
+  gap: 26px;
+  padding: 24px 0;
+  border-top: 1px solid var(--cream-deep);
+}
+.ch-side {
+  break-after: avoid;
+  page-break-after: avoid;
+}
+.ch-no {
+  font-family: var(--serif);
+  font-size: 34px;
+  font-weight: 900;
+  line-height: 1;
+  color: var(--terracotta);
+  margin-bottom: 6px;
+}
+.ch-title {
+  font-family: var(--serif);
+  font-size: 18.5px;
+  font-weight: 800;
+  line-height: 1.35;
+  margin: 0 0 8px;
+  color: var(--ink);
+}
+.ch-gist {
+  font-size: 12.5px;
+  color: var(--ink-muted);
+  line-height: 1.58;
+  margin: 0;
+  padding-left: 9px;
+  border-left: 2px solid var(--terracotta-line);
+}
+.ch-body > p:first-child { margin-top: 0; }
+
+h3 {
+  font-family: var(--serif);
+  font-size: 15.5px;
+  font-weight: 800;
+  color: var(--ink);
+  margin: 18px 0 8px;
+  break-after: avoid;
+  page-break-after: avoid;
+}
+p { margin: 8px 0; color: var(--ink-soft); }
+b, strong { color: var(--ink); font-weight: 700; }
+a { color: var(--terracotta); text-decoration: underline; text-underline-offset: 2px; }
+code {
+  font-family: var(--mono);
+  font-size: 0.87em;
+  background: var(--cream);
+  padding: 1px 6px;
+  border-radius: 4px;
+  color: var(--ink);
+}
+kbd {
+  font-family: var(--sans);
+  font-size: 0.84em;
+  font-weight: 700;
+  background: #fff;
+  color: var(--ink);
+  border: 1px solid #bfae99;
+  border-bottom-width: 2.5px;
+  border-radius: 5px;
+  padding: 1px 7px;
+  white-space: nowrap;
+}
+
+/* Journey Steps (4 steps) */
+.journey {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+  margin: 4px 0 12px;
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+.j-box {
+  background: var(--card);
+  border: 1px solid var(--cream-deep);
+  border-radius: 8px;
+  padding: 11px 13px;
+}
+.j-head {
+  font-weight: 750;
+  font-size: 13.8px;
+  color: var(--ink);
+  margin-bottom: 3px;
+}
+.j-head span {
+  color: var(--forest);
+  font-family: var(--serif);
+  margin-right: 6px;
+}
+.j-text {
+  font-size: 12.6px;
+  color: var(--ink-soft);
+  line-height: 1.56;
+}
+
+/* Sticky Note Callouts */
+.sticky {
+  border-radius: 8px;
+  padding: 11px 15px;
+  margin: 11px 0;
+  font-size: 13px;
+  line-height: 1.62;
+  break-inside: avoid;
+  page-break-inside: avoid;
+  print-color-adjust: exact;
+  -webkit-print-color-adjust: exact;
+}
+.sticky.forest {
+  background: var(--forest-soft);
+  border: 1px solid var(--forest-line);
+  border-left: 4px solid var(--forest);
+  color: #1f4739;
+}
+.sticky.amber {
+  background: var(--amber-soft);
+  border: 1px solid var(--amber-line);
+  border-left: 4px solid var(--amber);
+  color: #5c3705;
+}
+.sticky.terra {
+  background: var(--terracotta-soft);
+  border: 1px solid var(--terracotta-line);
+  border-left: 4px solid var(--terracotta);
+  color: #6b2510;
+}
+
+/* Editorial Tables */
+.ed-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 10px 0 14px;
+  font-size: 13.2px;
+  background: var(--card);
+  border-top: 2px solid var(--ink);
+  border-bottom: 2px solid var(--ink);
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+.ed-table th {
+  background: var(--cream);
+  color: var(--ink);
+  font-weight: 700;
+  font-size: 12.3px;
+  text-align: left;
+  padding: 8px 11px;
+  border-bottom: 1px solid var(--cream-deep);
+  print-color-adjust: exact;
+  -webkit-print-color-adjust: exact;
+}
+.ed-table td {
+  padding: 8px 11px;
+  border-bottom: 1px solid var(--cream);
+  color: var(--ink-soft);
+  vertical-align: top;
+}
+.ed-table tr:last-child td { border-bottom: none; }
+.ed-table tr.pick td {
+  background: var(--forest-soft);
+  print-color-adjust: exact;
+  -webkit-print-color-adjust: exact;
+}
+
+/* Letter-style AI Prompt Card */
+.ai-letter {
+  background: var(--card);
+  border: 1.5px solid var(--forest-line);
+  border-radius: 9px;
+  margin: 9px 0 14px;
+  overflow: hidden;
+  break-inside: avoid;
+  page-break-inside: avoid;
+  print-color-adjust: exact;
+  -webkit-print-color-adjust: exact;
+}
+.ai-letter.self-cmd {
+  border-color: var(--amber-line);
+  background: #fffdf9;
+}
+.ai-letter-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 6px 13px;
+  background: var(--forest-soft);
+  border-bottom: 1px solid var(--forest-line);
+  font-size: 12px;
+  font-weight: 750;
+  color: var(--forest);
+}
+.ai-letter.self-cmd .ai-letter-head {
+  background: var(--amber-soft);
+  border-bottom-color: var(--amber-line);
+  color: var(--amber);
+}
+.ai-letter pre {
+  margin: 0;
+  padding: 11px 14px;
+  font-family: var(--mono);
+  font-size: 12.3px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: var(--ink);
+}
+.copy-btn {
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 2px 10px;
+  border-radius: 99px;
+  border: 1px solid var(--forest);
+  background: var(--forest);
+  color: #fff;
+  cursor: pointer;
+}
+.ai-letter.self-cmd .copy-btn {
+  background: var(--amber);
+  border-color: var(--amber);
+}
+.copy-btn.done { background: #1e7a45 !important; border-color: #1e7a45 !important; }
+
+/* Linux Light Badges */
+.lights {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 8px 0 12px;
+}
+.light-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 11px;
+  border-radius: 99px;
+  background: var(--card);
+  border: 1px solid var(--cream-deep);
+  font-size: 12.5px;
+  color: var(--ink);
+  print-color-adjust: exact;
+  -webkit-print-color-adjust: exact;
+}
+.bulb {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  display: inline-block;
+  print-color-adjust: exact;
+  -webkit-print-color-adjust: exact;
+}
+.bulb.b { background: #2563eb; }
+.bulb.r { background: #dc2626; }
+.bulb.y { background: #d97706; }
+.bulb.g { background: #94a3b8; }
+
+/* Q&A Rescue Cards */
+.qa-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 9px;
+  margin: 8px 0 12px;
+}
+.qa-card {
+  background: var(--card);
+  border: 1px solid var(--cream-deep);
+  border-radius: 8px;
+  padding: 10px 12px;
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+.qa-q {
+  font-weight: 750;
+  font-size: 13px;
+  color: var(--terracotta);
+  margin-bottom: 4px;
+}
+.qa-a {
+  font-size: 12.5px;
+  color: var(--ink-soft);
+  line-height: 1.55;
+}
+
+.colophon {
+  margin-top: 24px;
+  padding-top: 12px;
+  border-top: 2px solid var(--ink);
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--ink-muted);
+}
+
+.qa-card.wide { grid-column: 1 / -1; }
+
+@media screen and (max-width: 760px) {
+  .magazine { margin: 0; padding: 24px 18px 44px; }
+  .cover-lead, .trio-notes, .chapter, .journey, .qa-grid { grid-template-columns: 1fr; }
+  .chapter { gap: 10px; }
+}
+
+/* Print Layout for A4 Warm Editorial */
+@page {
+  size: A4;
+  margin: 9.5mm 11mm 10mm;
+}
+@media print {
+  .home-bar, .lang-bar { display: none; }
+  body {
+    background: #ffffff;
+    font-size: 9pt;
+    line-height: 1.48;
+  }
+  .magazine {
+    max-width: none;
+    margin: 0;
+    padding: 0;
+    border: none;
+    box-shadow: none;
+    background: #ffffff;
+  }
+  .masthead { padding: 5pt 0; font-size: 7.8pt; }
+  .cover-lead {
+    padding: 13pt 0 12pt;
+    grid-template-columns: 1fr 175pt;
+    gap: 16pt;
+  }
+  .cover-lead h1 { font-size: 19.5pt; margin-bottom: 5pt; }
+  .cover-lead .tagline { font-size: 9.6pt; }
+  .spec-ticket { padding: 7.5pt 10pt; font-size: 8pt; line-height: 1.48; }
+
+  .intro-ribbon { margin: 11pt 0 13pt; }
+  .ribbon-heading { font-size: 9.5pt; margin-bottom: 6pt; }
+  .trio-notes { gap: 8pt; }
+  .note-card { padding: 8.5pt 10pt; }
+  .note-num { font-size: 7.8pt; }
+  .note-title { font-size: 9.8pt; margin-bottom: 3.5pt; }
+  .note-body { font-size: 8.2pt; line-height: 1.48; }
+
+  .chapter {
+    grid-template-columns: 102pt 1fr;
+    gap: 13pt;
+    padding: 8.5pt 0;
+  }
+  .chapter.page-break { border-top: none; padding-top: 2pt; }
+  .ch-no { font-size: 19pt; margin-bottom: 2pt; }
+  .ch-title { font-size: 11.2pt; margin-bottom: 4pt; }
+  .ch-gist { font-size: 7.8pt; line-height: 1.44; }
+
+  h3 { font-size: 9.5pt; margin: 7.5pt 0 4pt; }
+  p { margin: 3.8pt 0; }
+
+  .journey { gap: 6pt; margin: 2pt 0 7pt; }
+  .j-box { padding: 6.5pt 8.5pt; }
+  .j-head { font-size: 8.9pt; }
+  .j-text { font-size: 8pt; line-height: 1.45; }
+
+  .sticky { padding: 6pt 9pt; margin: 6pt 0; font-size: 8.1pt; line-height: 1.46; }
+  .ed-table { font-size: 8pt; margin: 4.5pt 0 6.5pt; }
+  .ed-table th { font-size: 7.8pt; padding: 3.8pt 6.5pt; }
+  .ed-table td { padding: 3.8pt 6.5pt; }
+
+  .ai-letter { margin: 4pt 0 6pt; border-radius: 6pt; }
+  .ai-letter-head { padding: 3pt 8pt; font-size: 7.6pt; }
+  .ai-letter pre { padding: 5pt 8.5pt; font-size: 7.25pt; line-height: 1.37; }
+  .copy-btn { display: none; }
+
+  .lights { gap: 4pt; margin: 4pt 0 6pt; }
+  .light-pill { padding: 2.5pt 6pt; font-size: 7.5pt; }
+  .bulb { width: 7px; height: 7px; }
+
+  .qa-grid { gap: 6pt; margin: 5pt 0 8pt; }
+  .qa-card { padding: 6.5pt 8.5pt; }
+  .qa-q { font-size: 8.5pt; margin-bottom: 2pt; }
+  .qa-a { font-size: 8pt; line-height: 1.45; }
+
+  .colophon { margin-top: 10pt; padding-top: 6pt; font-size: 7.8pt; }
+  .page-break { break-before: page; page-break-before: always; }
+}
+</style>
+</head>
+<body>
+<div class="magazine">
+
+  <a class="home-bar" href="https://github.com/bjchen-pixel/NoHandsIME">← NoHandsIME のプロジェクトページへ戻る <small>（GitHub：ダウンロード・ソースコード・更新履歴）</small></a>
+
+  <nav class="lang-bar" aria-label="Language"><a href="NoHandsIME-使用說明書.html" hreflang="zh-TW">繁體中文</a> · <a href="NoHandsIME-User-Guide.html" hreflang="en">English</a> · <a href="NoHandsIME-使用说明书.html" hreflang="zh-CN">简体中文</a> · <b>日本語</b> · <a href="NoHandsIME-사용설명서.html" hreflang="ko">한국어</a></nav>
+
+  <!-- MASTHEAD -->
+  <div class="masthead">
+    <span class="masthead-brand">NOHANDSIME · 取扱説明書</span>
+    <span>プログラムが書けない人のための音声入力</span>
+    <span>第3版 · 2026-12-10 · <a href="https://github.com/bjchen-pixel/NoHandsIME">GitHub ソース</a></span>
+  </div>
+
+  <!-- COVER LEAD -->
+  <section class="cover-lead">
+    <div>
+      <h1>キーを一つ押して話すだけ。<br>整った文章がカーソル位置に。</h1>
+      <p class="tagline">入力モードの切り替えも、コマンド入力も不要。設定は AI アシスタントが行い、あなたは話すだけ。中国語（北京語）話者向けで、標準では台湾の繁体字で出力し、「翻訳出力」を使えば英語・日本語・韓国語で出力できます。</p>
+    </div>
+    <aside class="spec-ticket">
+      <div><b>対応環境</b><br>Linux（全機能）· macOS 14 以降（Apple Silicon）· Windows 10/11</div>
+      <div><b>必要なもの</b><br>安定したネット接続 + 無料の Groq アカウント</div>
+      <div><b>難易度</b><br>コピー＆ペーストができれば OK（約 15〜30 分）</div>
+    </aside>
+  </section>
+
+  <!-- THREE GOLDEN PRINCIPLES -->
+  <section class="intro-ribbon">
+    <div class="ribbon-heading">✦ 始める前に覚えておく三つのこと</div>
+    <div class="trio-notes">
+      <div class="note-card">
+        <div class="note-num">ポイント 1 · 毎日の使い方</div>
+        <div class="note-title">一度押して話し、もう一度押せば文字になる</div>
+        <div class="note-body">入力モードの切り替えもコピペも不要。20 秒ほど話した場合、停止してから約 1〜4 秒で文字が入り、「えーと」などのつなぎ言葉は消え、句読点も付きます。</div>
+      </div>
+      <div class="note-card">
+        <div class="note-num">ポイント 2 · インストール</div>
+        <div class="note-title">用意された指示文を AI アシスタントに渡すだけ</div>
+        <div class="note-body">作業が必要な箇所には「AI アシスタントにコピー」の枠があります。コマンドを理解する必要はありません。AI の質問に答え、パスワードを求められたら自分で入力するだけです。</div>
+      </div>
+      <div class="note-card accent">
+        <div class="note-num">ポイント 3 · 唯一の安全ルール</div>
+        <div class="note-title">キーは自分で入力し、AI との会話に貼らない</div>
+        <div class="note-body">Groq のキーは銀行の暗証番号と同じです。必ず本ツールの設定ウィンドウかシステムのキーチェーンに自分で入力してください。AI アシスタントは入力ウィンドウを開くところまでです。</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- CHAPTER 01 -->
+  <section class="chapter" id="s1">
+    <div class="ch-side">
+      <div class="ch-no">01</div>
+      <h2 class="ch-title">このツールで<br>できること</h2>
+      <p class="ch-gist">話してから画面に文字が出るまで、四つの工程が自動で進みます。</p>
+    </div>
+    <div class="ch-body">
+      <div class="journey">
+        <div class="j-box">
+          <div class="j-head"><span>①</span>ホットキーで録音</div>
+          <div class="j-text">ホットキーを一度押すと聞き取り開始。話し終えたら同じキーをもう一度押して停止します。</div>
+        </div>
+        <div class="j-box">
+          <div class="j-head"><span>②</span>クラウドで 1 秒認識</div>
+          <div class="j-text">音声を Groq のクラウド認識に送ります（約 1 秒）。ネットが切れているときはパソコン内のモデルが代わりに認識します。遅くなりますが文字は出ます。</div>
+        </div>
+        <div class="j-box">
+          <div class="j-head"><span>③</span>言いたいことに整える</div>
+          <div class="j-text">つなぎ言葉を消し、言い直しは最後の内容だけ残し、句読点を付け、台湾の繁体字に変換します。</div>
+        </div>
+        <div class="j-box">
+          <div class="j-head"><span>④</span>カーソル位置に入力</div>
+          <div class="j-text">ブラウザ、チャット、Word、コードエディタ。カーソルがある場所に文字が入ります。</div>
+        </div>
+      </div>
+
+      <div class="sticky forest">
+        <b>注意：これは速記係で、チャットボットではありません</b>。話した内容に返事はしません。マイクに「詩を書いて」と言えば、画面にはその言葉がそのまま出るだけで、詩は書いてくれません。
+      </div>
+
+      <h3>切り替えられる三つのモード</h3>
+      <table class="ed-table">
+        <thead>
+          <tr>
+            <th style="width:26%">モード（メニュー表記）</th>
+            <th style="width:44%">出てくる文字</th>
+            <th style="width:30%">使う場面</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr class="pick">
+            <td><b>AI 整形</b> 「AI 整理」（標準）</td>
+            <td>文が滑らかで句読点あり、口癖を除去</td>
+            <td>日常のほぼすべての場面</td>
+          </tr>
+          <tr>
+            <td><b>ローカルで口癖除去</b> 「去贅字」</td>
+            <td>パソコン内の固定ルールで「えー、あの」を削除。クラウド AI には送らない</td>
+            <td>文章を AI に通したくないとき</td>
+          </tr>
+          <tr>
+            <td><b>原文</b> 「原文」</td>
+            <td>音声認識が聞き取ったまま。繁体字への変換のみ</td>
+            <td>実際に何と聞き取ったか確かめたいとき</td>
+          </tr>
+        </tbody>
+      </table>
+      <p style="font-size:12.5px;color:var(--ink-muted)">切り替え場所：Linux は右上のマイクアイコン · Mac はメニューバー · Windows はタスクトレイ。メニューは中国語表記のため、本書では「」内に中国語の表記をそのまま載せています。</p>
+    </div>
+  </section>
+
+  <!-- CHAPTER 02 -->
+  <section class="chapter" id="s2">
+    <div class="ch-side">
+      <div class="ch-no">02</div>
+      <h2 class="ch-title">準備：<br>無料のキーを取得</h2>
+      <p class="ch-gist">1 日 8 時間まで無料。普通の使い方なら使い切れません。</p>
+    </div>
+    <div class="ch-body">
+      <p>Groq はアメリカの AI クラウドサービスで、本ツールは高速な音声認識と文章整形に使います。<b>無料プランで 1 日 8 時間分の音声を認識できます</b>。事務作業には十分です。キーの取得は三つの手順です：</p>
+      <table class="ed-table">
+        <thead>
+          <tr>
+            <th style="width:20%">手順</th>
+            <th style="width:80%">やり方</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><b>1. 無料登録</b></td>
+            <td>Groq のコンソール <a href="https://console.groq.com">https://console.groq.com</a> を開き、Google アカウントかメールアドレスでログインします。</td>
+          </tr>
+          <tr>
+            <td><b>2. キーを作成</b></td>
+            <td>左のメニューで「API Keys」→「Create API Key」をクリックし、好きな名前（例：「自分のノート PC」）を付けます。パソコン 1 台に 1 本がおすすめです。1 台で問題が起きても、そのキーだけ無効にできます。</td>
+          </tr>
+          <tr>
+            <td><b>3. すぐにコピー</b></td>
+            <td>コピーをクリック。キーは <code>gsk_</code> で始まる 56 文字の文字列です。<b>この画面を閉じると二度と表示されません</b>。そのまま次の章に進んでインストールしてください。</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <div class="sticky terra">
+        <b>安全上の注意：キーはパスワードです！</b> AI との会話に貼らない、人に送らない、クラウドのメモアプリに保存しない。漏れても慌てずに、Groq の「API Keys」ページで古いキーを削除し、新しいキーを作れば大丈夫です。
+      </div>
+    </div>
+  </section>
+
+  <!-- CHAPTER 03 -->
+  <section class="chapter" id="s3">
+    <div class="ch-side">
+      <div class="ch-no">03</div>
+      <h2 class="ch-title">インストール：<br>AI アシスタントに任せる</h2>
+      <p class="ch-gist">パソコンを操作できる AI に指示文を貼り、平易な説明に従うだけ。</p>
+    </div>
+    <div class="ch-body">
+      <p>ここでいう「AI アシスタント」とは、<b>あなたのパソコンでコマンドを実行できる AI</b> のことです。たとえば <b>Claude Code</b>、Claude や ChatGPT のデスクトップ版のコンピュータ操作機能などです。ブラウザ上のチャットボットはボタンを押せず、やり方を教えてくれるだけなので、その場合は手順に沿って一つずつ操作してください。</p>
+
+      <div class="sticky forest">
+        <b>インストールの流れ</b>：AI はまずプロジェクトのインストール手順書を読み、一歩ずつ進めます。各手順の前に、これから何をするか一言二言で説明します。管理者パスワード（<code>sudo</code>）が必要なときは、ターミナルに自分で入力します。所要時間は<b>約 15〜30 分</b>で、ほとんどはダウンロード待ちです。
+      </div>
+
+      <h3>3.1 Linux（Ubuntu、Zorin などの GNOME デスクトップ）</h3>
+      <div class="ai-letter">
+        <div class="ai-letter-head">
+          <span>✦ AI アシスタントにコピー（Linux 新規インストール）</span>
+          <button type="button" class="copy-btn">テキストをコピー</button>
+        </div>
+        <pre>この Linux パソコンに音声入力ツール NoHandsIME をインストールしてください。
+プロジェクトは https://github.com/bjchen-pixel/NoHandsIME です。まずホームフォルダにダウンロードしてください。
+
+linux/README.md の新規インストールの章に沿って、一歩ずつ進めてください：
+- 各手順の前に、何をするのか、なぜなのかを一言二言で説明してから実行してください。
+- sudo パスワードが必要なときは、私がターミナルに自分で入力します。
+- 最初に、ホットキーをどのキーにしたいか私に聞いてください。
+- API キーをこの会話に貼るよう求めないでください。キーはインストール後に、右上のマイクアイコンの「服務與金鑰…」（サービスとキー）から私が自分で入力します。
+- ログアウトや再起動の前には、作業を保存するよう私に念押ししてください。
+
+すべて終わったら bash linux/doctor.sh を実行してください。全行が ✅ になって完了です。❌ があれば表示される提案に従って直してください。</pre>
+      </div>
+      <p><b>インストール後のキー入力</b>：右上のマイクアイコン →「服務與金鑰…」（サービスとキー）→ Groq の行の「設定…」（設定）→ キーを貼り付け。ウィンドウがその場で長さと形式を確認し、保存時にオンラインで検証します。状態が「可以使用 ✓」（使用可能）になれば完了です。</p>
+
+      <h3>3.2 macOS（Apple Silicon、macOS 14 以降）</h3>
+      <div class="ai-letter">
+        <div class="ai-letter-head">
+          <span>✦ AI アシスタントにコピー（Mac インストール）</span>
+          <button type="button" class="copy-btn">テキストをコピー</button>
+        </div>
+        <pre>この Mac に音声入力ツール NoHandsIME をインストールしてください。
+プロジェクトは https://github.com/bjchen-pixel/NoHandsIME です。まずダウンロードしてください。
+
+mac/README.md の新規インストールの章に沿って、一歩ずつ進めてください：
+- プロジェクトのルートに Python 環境（venv）を作り、mac/requirements.txt のパッケージを入れてから、./build.sh でビルドし、./start.sh で起動してください。
+- 各手順の前に、何をするのか、なぜなのかを一言二言で説明してください。
+- API キーをこの会話に貼るよう求めないでください。キーはインストール後に、メニューバーのマイクアイコンの「服務與金鑰…」（サービスとキー）から私が自分で入力します。
+- システム設定で許可が必要な箇所は、どこをクリックすればよいか教えてください。</pre>
+      </div>
+
+      <p>インストール中に macOS が二つの許可を求めます。<b>どちらも一度だけ</b>です：</p>
+      <table class="ed-table">
+        <thead>
+          <tr>
+            <th style="width:17%">許可</th>
+            <th style="width:48%">どこでオンにするか</th>
+            <th style="width:35%">必要な理由</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><b>マイク</b></td>
+            <td>初めて録音するときにダイアログが出るので「許可」をクリック</td>
+            <td>あなたの声を聞くため</td>
+          </tr>
+          <tr>
+            <td><b>アクセシビリティ</b></td>
+            <td>システム設定 → プライバシーとセキュリティ → アクセシビリティ → WhisperTyper をオン（インストール後のアプリ名は当面 WhisperTyper のままです。メニューバーの「開啟系統『輔助使用』設定…」からも直接開けます）</td>
+            <td>どのアプリでもホットキーが効き、他のアプリの入力欄に文字を送れるようにするため</td>
+          </tr>
+        </tbody>
+      </table>
+      <p style="font-size:12.6px">※ アップデート後にホットキーが反応しなくなったら、アクセシビリティで WhisperTyper を<b>一度オフにしてからオン</b>にしてください。</p>
+
+      <p><b>インストール後のキー入力</b>：メニューバーのマイクアイコン →「服務與金鑰…」（サービスとキー）→ Groq の行の「設定…」→ キーを貼り付け（黒丸で表示されます）。保存時にオンラインで検証され、状態が「可以使用 ✓」（使用可能）になれば完了です。</p>
+      <p style="font-size:12.6px">※ Mac のキーチェーンを使いたい場合は、下の 1 行を自分でターミナルで実行してください（キーを 2 回貼るよう求められます。<b>貼っても画面には何も表示されませんが、これは意図的な保護です</b>）。両方ある場合はウィンドウで保存したキーが優先されます。</p>
+      <div class="ai-letter self-cmd">
+        <div class="ai-letter-head">
+          <span>◆ ターミナルで自分で実行（AI には渡さない）</span>
+          <button type="button" class="copy-btn">コマンドをコピー</button>
+        </div>
+        <pre>security add-generic-password -a "$USER" -s GROQ_API_KEY -w</pre>
+      </div>
+      <p>保存すれば次の一文からすぐ有効で、再起動は不要、二度と入力する必要もありません。</p>
+
+      <h3>3.3 Windows</h3>
+      <p><b>一番簡単なのはインストーラーのダウンロード</b>です。プロジェクトの <a href="https://github.com/bjchen-pixel/NoHandsIME/releases/latest">Releases ページ</a>から <code>WhisperTyper-Setup-&lt;バージョン&gt;.exe</code> をダウンロードし、ダブルクリックして「次へ」を押していけば、Python 環境も自動で準備されます。青い「Windows によって PC が保護されました」が出たら、「詳細情報」→「実行」をクリックしてください（インストーラーに有料のコード署名がないため、Windows が先に警告します）。下の指示文で AI アシスタントにソースからインストールしてもらうこともできます。</p>
+      <p>Windows 版も標準で音声を Groq に送ります（キーがない、またはネットがないときはパソコン内のモデルを使用）。キーはタスクトレイのマイクアイコンの「服務與金鑰…」（サービスとキー）で設定します。Mac・Linux との違いは文字の届け方で、Windows はまだ自動貼り付けを使っています。貼り付けに失敗する一部のアプリでは、文字をコピー済みにした文字ウィンドウを表示するので、Ctrl+V を押すだけです。</p>
+      <div class="ai-letter">
+        <div class="ai-letter-head">
+          <span>✦ AI アシスタントにコピー（Windows インストール）</span>
+          <button type="button" class="copy-btn">テキストをコピー</button>
+        </div>
+        <pre>この Windows パソコンに音声入力ツール NoHandsIME をインストールしてください。
+プロジェクトは https://github.com/bjchen-pixel/NoHandsIME です。まずダウンロードしてください。
+
+windows/README.md（setup.bat、start.bat）に沿って進め、各手順の前に何をするか一言二言で説明してください。
+API キーをこの会話に貼るよう求めないでください。インストール後に、タスクトレイのアイコンの「服務與金鑰…」（サービスとキー）で私が自分で設定します。</pre>
+      </div>
+
+      <div class="sticky amber">
+        <b>現在の制限</b>：作者が毎日使っているツールをオープンソースで公開しているもので、三つのプラットフォームは進み具合が違います（Mac と Linux が主力。Windows も機能は同じですが、文字はまだ貼り付けで届けます）。お使いのパソコンに合わせた調整が必要なときは、AI アシスタントが止まって相談してくるので、その提案に従ってください。
+      </div>
+    </div>
+  </section>
+
+  <!-- CHAPTER 04 -->
+  <section class="chapter" id="s4">
+    <div class="ch-side">
+      <div class="ch-no">04</div>
+      <h2 class="ch-title">インストール後：<br>毎日の使い方</h2>
+      <p class="ch-gist">ホットキーを覚えれば、状態はアイコンが教えてくれます。</p>
+    </div>
+    <div class="ch-body">
+      <table class="ed-table">
+        <thead>
+          <tr>
+            <th style="width:16%">プラットフォーム</th>
+            <th style="width:54%">録音の開始／停止キー</th>
+            <th style="width:30%">アイコンの場所</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><b>Linux</b></td>
+            <td>標準は <kbd>変換</kbd>（日本語キーボードのスペースの右。インストール時に好きなキーに変えられます）</td>
+            <td>画面右上のマイクアイコン</td>
+          </tr>
+          <tr>
+            <td><b>macOS</b></td>
+            <td>「快捷鍵與錄音方式…」（ホットキーと録音方式）で設定したキー</td>
+            <td>画面上部のメニューバー</td>
+          </tr>
+          <tr>
+            <td><b>Windows</b></td>
+            <td><kbd>右 Alt</kbd>。録音中に <kbd>Esc</kbd> でキャンセル</td>
+            <td>右下のタスクトレイ</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <h3>アイコンの色で状態がわかる（Linux）</h3>
+      <div class="lights">
+        <span class="light-pill"><span class="bulb b"></span><b>青</b>：待機中</span>
+        <span class="light-pill"><span class="bulb r"></span><b>赤</b>：聞き取り中</span>
+        <span class="light-pill"><span class="bulb y"></span><b>黄</b>：認識・整形中</span>
+        <span class="light-pill"><span class="bulb g"></span><b>灰</b>：サービスが応答しない（07 章参照）</span>
+      </div>
+
+      <h3>翻訳出力：中国語で話して、英語・日本語・韓国語で入力</h3>
+      <p>英語のメールや日本の取引先への返信も、中国語で打ってから翻訳サイトに貼る必要はありません。ツールのメニューの「翻譯輸出」（翻訳出力）で「翻成英文」（英語に）、または「日文」（日本語）、「韓文」（韓国語）を選び、いつも通りホットキーを押して中国語で話すだけで、入力欄には訳文が入ります。つなぎ言葉や言い直しは先に整えてから翻訳します。</p>
+      <table class="ed-table">
+        <thead>
+          <tr>
+            <th style="width:16%">プラットフォーム</th>
+            <th style="width:46%">どこでオンにするか</th>
+            <th style="width:38%">オンになっている目印</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><b>macOS</b></td>
+            <td>メニューバーのマイクアイコン →「翻譯輸出」</td>
+            <td>マイクの横に <b>EN</b> / <b>JA</b> / <b>KO</b></td>
+          </tr>
+          <tr>
+            <td><b>Linux</b></td>
+            <td>右上のマイクアイコン →「翻譯輸出」</td>
+            <td>アイコン横の文字に「· EN」が付く</td>
+          </tr>
+          <tr>
+            <td><b>Windows</b></td>
+            <td>タスクトレイのアイコン（右クリック）→「翻譯輸出」</td>
+            <td>アイコンの角に緑の点。マウスを乗せると言語が見える</td>
+          </tr>
+        </tbody>
+      </table>
+      <div class="sticky forest">
+        <b>知っておくと便利</b>：翻訳は AI 整形の段階で行うので、モードが「AI 整理」（AI 整形）のときだけメニューが使えます。使うのは「服務與金鑰…」で選んだサービスなので、追加の登録も費用も不要です。翻訳に失敗した場合（サービスが時間内に応答しないなど）は、「翻譯失敗，已送出中文」（翻訳失敗、中国語を送信）と通知して中国語を送るので、話した内容は失われません。中国語に戻すときは「關閉」（オフ）を選びます。設定は再起動後も保持されます。
+      </div>
+
+      <h3>文字が入らないときは？</h3>
+      <p>カーソルが<b>パスワード欄</b>にある、またはシステムが入力先を見つけられないとき、ツールは勝手にキーを押しません。代わりに<b>全文をクリップボードに入れ、全文を表示する小さなウィンドウを出します</b>。入れたい欄をクリックし直して <kbd>Ctrl</kbd>+<kbd>V</kbd>（Mac は <kbd>⌘</kbd>+<kbd>V</kbd>）で貼り付けてください。</p>
+    </div>
+  </section>
+
+  <!-- CHAPTER 05 -->
+  <section class="chapter" id="s5">
+    <div class="ch-side">
+      <div class="ch-no">05</div>
+      <h2 class="ch-title">言葉を覚える：<br>ユーザー辞書</h2>
+      <p class="ch-gist">よく使う名前を書いて保存すれば、すぐ反映されます。</p>
+    </div>
+    <div class="ch-body">
+      <p>音声認識が一番よく間違えるのは、仕事や生活の<b>固有名詞</b>です。製品名、人名、会社名、中国語と英語が混じった言葉など。ツールのメニューから「自訂詞彙…」（ユーザー辞書）を開いて書き込み、保存すれば、次の一文から精度が上がります。</p>
+
+      <table class="ed-table">
+        <thead>
+          <tr>
+            <th style="width:20%">見出し</th>
+            <th style="width:46%">書く内容</th>
+            <th style="width:34%">例</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code># 常用詞</code><br>（よく使う語）</td>
+            <td>1 行に 1 語、<b>よく聞き間違えられるものを先頭に</b>（認識で直接使われるのは先頭の 16 語ほど）</td>
+            <td><code>ChatGPT</code></td>
+          </tr>
+          <tr>
+            <td><code># 易混淆詞組</code><br>（紛らわしい組）</td>
+            <td>発音が似ていて、どちらも実在する語。AI が文脈で正しい方を選びます</td>
+            <td><code>Groq（AI 服務） / Grok（X 的聊天機器人）</code></td>
+          </tr>
+          <tr>
+            <td><code># 固定改正</code><br>（固定の修正）</td>
+            <td>いつも同じ形で間違え、その誤った形がどこでも正しくなり得ない語</td>
+            <td><code>CyberGPD =&gt; ChatGPT</code></td>
+          </tr>
+        </tbody>
+      </table>
+
+      <p><b>何を書けばいいかわからない？過去の会話から AI に探してもらいましょう。</b> Claude や ChatGPT とよく音声で会話しているなら、過去の会話には聞き間違えられた言葉がすでに記録されています。下の文を Claude アプリ（先に設定で「チャットを検索して参照」をオン）か ChatGPT に貼れば、そのまま使える一覧を作ってくれます。見出しはツールが読み取るため中国語のままにします。</p>
+
+      <div class="ai-letter">
+        <div class="ai-letter-head">
+          <span>✦ Claude アプリか ChatGPT にコピー（自分専用の辞書を作る）</span>
+          <button type="button" class="copy-btn">テキストをコピー</button>
+        </div>
+        <pre>私はふだん音声入力であなたと話しているので、メッセージには音声認識の聞き間違いがよく含まれます。この実際の間違いを使って、音声入力ツールを改善したいと思います。
+
+見つけられる限りの過去の会話を検索して読み、私が送ったメッセージだけを見て、次のものを探してください：
+1. 音声認識が間違えた語：文中で意味が通らず、明らかに私の意図と違う語（たとえば、あなたが文脈から別の意味に解釈したもの、私が後で訂正したもの）。
+2. 私がよく口にし、聞き間違えられやすい語：英語の製品名、会社名、AI モデル名、技術の略語、中国語に混ぜる英単語、仕事の専門用語。
+3. 発音が同じかほぼ同じで、どちらも実在し、文脈でしか区別できない組。
+
+日常的な中国語や、ごく一般的な英語の略語（AI、CPU、USB）は挙げないでください。根拠のない推測だけの間違いも挙げないでください。
+
+出力は下の形式のコードブロック一つだけにし、外に説明を書かないでください：
+- 常用詞（よく使う語）：1 行に 1 語、正しい表記で、よく聞き間違えられるものを先頭に、最大 50 語
+- 易混淆詞組（紛らわしい組）：1 行に 1 組、語の間は " / " で区切り、各語の後ろに 10 文字以内の注記を括弧で付ける
+- 固定改正（固定の修正）：1 行に 1 件、「誤 => 正（回数）」（回数は私の確認用で、ツールは無視します）。他の文脈でも決して正しくならない誤りだけ
+
+# 常用詞
+語1
+
+# 易混淆詞組
+語A（注記） / 語B（注記）
+
+# 固定改正
+誤 => 正（3 次）</pre>
+      </div>
+      <p>結果を受け取ったら目を通し、違うと思う語を消してから、残りを辞書ファイルに貼って保存してください。</p>
+    </div>
+  </section>
+
+  <!-- CHAPTER 06 -->
+  <section class="chapter" id="s6">
+    <div class="ch-side">
+      <div class="ch-no">06</div>
+      <h2 class="ch-title">安心のために：<br>データの行き先</h2>
+      <p class="ch-gist">音声と文字がどこへ行くかを明記。完全ローカルも選べます。</p>
+    </div>
+    <div class="ch-body">
+      <table class="ed-table">
+        <thead>
+          <tr>
+            <th style="width:17%">プラットフォーム</th>
+            <th style="width:51%">録音の行き先</th>
+            <th style="width:32%">認識した文字の行き先</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><b>三つとも</b></td>
+            <td><b>Groq</b> に送って認識（ネットが切れている、またはエラー時はパソコン内のモデル）。<br><b>一切送りたくない</b>場合は「服務與金鑰…」（サービスとキー）で音声認識を「本機（不送雲端）」（ローカル、クラウドに送らない）にします。</td>
+            <td>「AI 整理」（AI 整形）モードでは「服務與金鑰…」で選んだサービスに送って整形（翻訳出力も同じサービス）。ローカルモデル（Ollama、LM Studio）や他のモードではクラウドに送りません。</td>
+          </tr>
+        </tbody>
+      </table>
+      <p style="font-size:12.8px">Groq の利用規約には<b>あなたのデータをモデルの学習に使ってはならない</b>と明記されており、標準ではデータを保存しません。システムの不具合調査や不正利用の調査のためにのみ、最長 30 日保存します（Groq 公式の「Your Data」ページと利用規約第 4 条による。2026-11-08 確認）。Linux 版は認識の比較・改善のため、直近 200 件の録音をあなたのパソコン内に保存します。設定でオフにできます。</p>
+    </div>
+  </section>
+
+  <!-- CHAPTER 07 -->
+  <section class="chapter" id="s7">
+    <div class="ch-side">
+      <div class="ch-no">07</div>
+      <h2 class="ch-title">困ったときは：<br>もう一度 AI に聞く</h2>
+      <p class="ch-gist">まず応急処置カードを確認。だめなら診断用の指示文を AI に渡します。</p>
+    </div>
+    <div class="ch-body">
+      <div class="qa-grid">
+        <div class="qa-card">
+          <div class="qa-q">Q1：ホットキーが反応せず、アイコンが灰色？</div>
+          <div class="qa-a"><b>Linux</b>：デスクトップから一度ログアウトして再ログイン。<br><b>Mac</b>：メニューの「重啟並載入程式」（再起動して読み込み直す）を選ぶ。</div>
+        </div>
+        <div class="qa-card">
+          <div class="qa-q">Q2：文字が入らず、小さなウィンドウが出た？</div>
+          <div class="qa-a">正常な保護動作です（パスワード欄、または入力欄が見つからない）。入れたい場所をクリックし直して <kbd>Ctrl</kbd>+<kbd>V</kbd>（Mac は <kbd>⌘</kbd>+<kbd>V</kbd>）。</div>
+        </div>
+        <div class="qa-card">
+          <div class="qa-q">Q3：急に文字が出るまで遅くなった？</div>
+          <div class="qa-a">ネットが切れているか Groq が一時的に使えず、パソコン内のモデルに切り替わった可能性があります。ネットが戻れば自動で戻ります。「キーが拒否された」通知も出たなら、キーが期限切れか無効化されています。Groq で新しいキーを作り、「服務與金鑰…」で入れ替えてください。</div>
+        </div>
+        <div class="qa-card">
+          <div class="qa-q">Q4：ある固有名詞がいつも聞き間違えられる？</div>
+          <div class="qa-a">メニューの「自訂詞彙…」（ユーザー辞書）のファイルに追加してください（05 章参照）。保存した次の一文から有効です。</div>
+        </div>
+        <div class="qa-card">
+          <div class="qa-q">Q5：入力後、入力モードの様子がおかしい？（Linux）</div>
+          <div class="qa-a">画面右上のシステムの入力ソースメニューから、いつもの入力モードに戻してください。</div>
+        </div>
+        <div class="qa-card">
+          <div class="qa-q">Q6：翻訳出力をオンにしたのに中国語のまま？</div>
+          <div class="qa-a">「翻譯失敗，已送出中文」（翻訳失敗）が出たなら、サービスが時間内に応答しなかったので、もう一度話してください。通知がまったくなければ、メニューの「翻譯輸出」が「關閉」（オフ）になっていないか確認してください。</div>
+        </div>
+      </div>
+
+      <p>それでも直らない場合は、パソコンを操作できる AI アシスタントに下の文を貼り、1 行目に起きたことを書いてください：</p>
+      <div class="ai-letter">
+        <div class="ai-letter-head">
+          <span>✦ AI アシスタントにコピー（ログを読んで原因を調べてもらう）</span>
+          <button type="button" class="copy-btn">テキストをコピー</button>
+        </div>
+        <pre>音声入力 NoHandsIME に問題があります：（ここに状況を書く。例：「ホットキーが反応しない」「Chrome に文字が入らない」）
+
+原因を調べてください：
+- Linux：journalctl --user -u voicetyper -n 80 でログを読み（-u は必ず付けること。付けないととても遅い）、linux/README.md のトラブルシューティングの章と照らし合わせてください。bash linux/doctor.sh を実行してもかまいません。
+- Mac：/tmp/whisper_app.log と /tmp/whisper_server.log の最後の 80 行を読み、mac/README.md と照らし合わせてください。
+まず原因と直し方の案をわかりやすく説明し、私が同意してから作業を始めてください。キーの中身は決して表示したり、尋ねたりしないでください。</pre>
+      </div>
+    </div>
+  </section>
+
+  <!-- COLOPHON -->
+  <footer class="colophon">
+    <span>NoHandsIME · 取扱説明書</span>
+    <span>2026-12-10 · ソースコードと技術詳細：<a href="https://github.com/bjchen-pixel/NoHandsIME">github.com/bjchen-pixel/NoHandsIME</a></span>
+  </footer>
+
+</div>
+<script>
+document.querySelectorAll('.copy-btn').forEach(function (btn) {
+  btn.addEventListener('click', function () {
+    var text = btn.closest('.ai-letter').querySelector('pre').innerText;
+    navigator.clipboard.writeText(text).then(function () {
+      var orig = btn.textContent;
+      btn.textContent = 'コピーしました ✓';
+      btn.classList.add('done');
+      setTimeout(function () {
+        btn.textContent = orig;
+        btn.classList.remove('done');
+      }, 1800);
+    });
+  });
+});
+</script>
+</body>
+</html>

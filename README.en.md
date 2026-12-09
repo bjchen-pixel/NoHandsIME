@@ -3,9 +3,9 @@
 [繁體中文](README.md) · **English** · [简体中文](README.zh-CN.md) · [日本語](README.ja.md) · [한국어](README.ko.md)
 
 > [!IMPORTANT]
-> 👉 **New here and not a programmer? Start here → [Beginner install guide (illustrated manual)](https://bjchen-pixel.github.io/NoHandsIME/)**
+> 👉 **New here and not a programmer? Start here → [Beginner install guide (illustrated manual)](https://bjchen-pixel.github.io/NoHandsIME/manual/NoHandsIME-User-Guide.html)**
 >
-> You don't need to understand the code below. Open the manual and paste its ready-made text into an AI assistant (such as Claude or ChatGPT); it will install everything step by step. The manual is in Traditional Chinese — the AI assistant can translate it for you. [PDF](docs/manual/NoHandsIME-使用說明書.pdf)
+> You don't need to understand the code below. Open the manual and paste its ready-made text into an AI assistant (such as Claude or ChatGPT); it will install everything step by step. [PDF](docs/manual/NoHandsIME-User-Guide.pdf)
 
 **Voice typing that finally works for people who live inside an input method.**
 Press a hotkey and talk → an LLM turns it into clean, natural text → the text is committed through the OS input-method framework straight into the cursor.
@@ -24,7 +24,7 @@ It types into Chrome, VS Code and Electron apps, leaves your clipboard alone, an
 macOS ✅ · Linux (GNOME / IBus) ✅ · Windows: basic · Free Groq API · Fully offline mode · GPL-3.0
 *Powered by OpenAI Whisper & Groq (unofficial project)*
 
-> **Language scope today:** text clean-up and output are tuned for **Taiwanese Mandarin (Traditional Chinese)**. Simplified Chinese conversion, Japanese and Korean output are on the roadmap. The IME-based delivery described below is language-agnostic, and help adapting it to other languages is very welcome.
+> **Language scope today:** text clean-up and output are tuned for **Taiwanese Mandarin (Traditional Chinese)**. Since v1.3.0, Translate output lets you speak Mandarin and type English, Japanese or Korean; Simplified Chinese output and dictating in other languages are on the roadmap. The IME-based delivery described below is language-agnostic, and help adapting it to other languages is very welcome.
 
 
 ---
@@ -76,7 +76,7 @@ The per-platform READMEs are in Traditional Chinese for now.
 
 ## Getting started and docs
 
-- **Install guide for everyday users:** the **[illustrated user manual](https://bjchen-pixel.github.io/NoHandsIME/)** ([PDF](docs/manual/NoHandsIME-使用說明書.pdf)), with installation instructions you can paste straight into an AI assistant. It is in Traditional Chinese; an AI assistant can translate the steps for you.
+- **Install guide for everyday users:** the **[illustrated user manual](https://bjchen-pixel.github.io/NoHandsIME/manual/NoHandsIME-User-Guide.html)** ([PDF](docs/manual/NoHandsIME-User-Guide.pdf)), with installation instructions you can paste straight into an AI assistant. It is also available in 繁體中文, 简体中文, 日本語 and 한국어.
 - **Developer and architecture docs** (Traditional Chinese):
   - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): project layout, shared modules and per-platform structure
   - [docs/PLATFORMS.md](docs/PLATFORMS.md): how Linux `IBus` and macOS `Input Method Kit` delivery compare

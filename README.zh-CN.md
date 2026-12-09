@@ -3,9 +3,9 @@
 [繁體中文](README.md) · [English](README.en.md) · **简体中文** · [日本語](README.ja.md) · [한국어](README.ko.md)
 
 > [!IMPORTANT]
-> 👉 **第一次来、不会写代码？从这里开始 → [小白安装指引（图文说明书）](https://bjchen-pixel.github.io/NoHandsIME/)**
+> 👉 **第一次来、不会写代码？从这里开始 → [小白安装指引（图文说明书）](https://bjchen-pixel.github.io/NoHandsIME/manual/NoHandsIME-%E4%BD%BF%E7%94%A8%E8%AF%B4%E6%98%8E%E4%B9%A6.html)**
 >
-> 下面的代码不用看懂。打开说明书，把里面准备好的文字复制粘贴给 AI 助手（例如 Claude、ChatGPT），它会一步步帮你装好。说明书为繁体中文，也有 [PDF 版](docs/manual/NoHandsIME-使用說明書.pdf)。
+> 下面的代码不用看懂。打开说明书，把里面准备好的文字复制粘贴给 AI 助手（例如 Claude、ChatGPT），它会一步步帮你装好。也有 [PDF 版](docs/manual/NoHandsIME-使用说明书.pdf)。
 
 **给离不开输入法的人用的语音输入：说完就直接出字。**
 按快捷键说话 → AI 整理成通顺的书面文字 → 通过系统输入法直接上屏到光标位置。
@@ -24,7 +24,7 @@ Chrome、VS Code、Electron 程序都能输入，不改你的剪贴板，也不�
 macOS ✅ · Linux（GNOME / IBus）✅ · Windows 基本可用 · 免费 Groq API · 可完全离线 · GPL-3.0
 *Powered by OpenAI Whisper & Groq（非官方项目）*
 
-> **目前的语言范围：** 文字整理与输出是针对**台湾普通话（繁体中文）**调校的，输出会转成台湾繁体与台湾用语。简体中文输出、日文、韩文都在规划中。下面介绍的“通过系统输入法上屏”与语言无关，欢迎一起把它适配到简体中文和其他语言。
+> **目前的语言范围：** 文字整理与输出是针对**台湾普通话（繁体中文）**调校的，输出会转成台湾繁体与台湾用语。从 v1.3.0 起，“翻译输出”可以讲中文、直接打出英文、日文或韩文；简体中文输出与用其他语言口述还在规划中。下面介绍的“通过系统输入法上屏”与语言无关，欢迎一起把它适配到简体中文和其他语言。
 
 
 ---
@@ -76,7 +76,7 @@ macOS ✅ · Linux（GNOME / IBus）✅ · Windows 基本可用 · 免费 Groq A
 
 ## 快速开始与文档导览
 
-- **普通用户安装教程**：请直接阅读 **[图文使用说明书](https://bjchen-pixel.github.io/NoHandsIME/)**（[PDF 版](docs/manual/NoHandsIME-使用說明書.pdf)），内附可直接复制给 AI 助手的安装指令（繁体中文）。
+- **普通用户安装教程**：请直接阅读 **[图文使用说明书](https://bjchen-pixel.github.io/NoHandsIME/manual/NoHandsIME-%E4%BD%BF%E7%94%A8%E8%AF%B4%E6%98%8E%E4%B9%A6.html)**（[PDF 版](docs/manual/NoHandsIME-使用说明书.pdf)），内附可直接复制给 AI 助手的安装指令（另有繁体中文、英文、日文、韩文版）。
 - **开发者与架构文档**（繁体中文）：
   - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)：项目目录、共享模块与三平台程序架构
   - [docs/PLATFORMS.md](docs/PLATFORMS.md)：Linux `IBus` 与 macOS `Input Method Kit` 上屏设计对照

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>NoHandsIME 語音輸入 使用說明書（溫暖雜誌版）</title>
+<title>NoHandsIME 語音輸入 使用說明書</title>
 <style>
 :root {
   --paper: #fbf9f5;
@@ -65,6 +65,18 @@ body {
   color: var(--terracotta);
   text-decoration: none;
 }
+.lang-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin: -8px 0 18px;
+  font-family: var(--sans);
+  font-size: 14px;
+  color: var(--ink-soft);
+}
+.lang-bar a { color: var(--terracotta); font-weight: 600; text-decoration: none; }
+.lang-bar a:hover { text-decoration: underline; }
+.lang-bar b { color: var(--ink); }
 .home-bar:hover { background: #f8e2d9; }
 .home-bar small { font-weight: 500; color: var(--ink-soft); font-size: 13px; }
 
@@ -495,7 +507,7 @@ kbd {
   margin: 9.5mm 11mm 10mm;
 }
 @media print {
-  .home-bar { display: none; }
+  .home-bar, .lang-bar { display: none; }
   body {
     background: #ffffff;
     font-size: 9pt;
@@ -574,11 +586,17 @@ kbd {
 
   <a class="home-bar" href="https://github.com/bjchen-pixel/NoHandsIME">← 回 NoHandsIME 專案主頁 <small>（GitHub：下載、原始碼、版本更新）</small></a>
 
+  <nav class="lang-bar" aria-label="Language"><b>繁體中文</b> · <a href="NoHandsIME-User-Guide.html" hreflang="en">English</a> · <a href="NoHandsIME-使用说明书.html" hreflang="zh-CN">简体中文</a> · <a href="NoHandsIME-取扱説明書.html" hreflang="ja">日本語</a> · <a href="NoHandsIME-사용설명서.html" hreflang="ko">한국어</a></nav>
+
+
+
+
+
   <!-- MASTHEAD -->
   <div class="masthead">
     <span class="masthead-brand">NOHANDSIME · 生活工具指南</span>
     <span>給不寫程式的人讀的語音輸入說明書</span>
-    <span>第二版 · 2026-12-07 · <a href="https://github.com/bjchen-pixel/NoHandsIME">GitHub 原始碼</a></span>
+    <span>第三版 · 2026-12-10 · <a href="https://github.com/bjchen-pixel/NoHandsIME">GitHub 原始碼</a></span>
   </div>
 
   <!-- COVER LEAD -->
@@ -750,7 +768,7 @@ kbd {
       </div>
       <p><b>裝好之後怎麼填金鑰</b>：點螢幕右上角的麥克風圖示 →「服務與金鑰…」→ Groq 那一列按「設定…」→ 貼上金鑰。視窗會當場檢查長度與格式對不對，按下存檔後還會實際連線驗證一次，狀態變成「可以使用 ✓」就完成了。</p>
 
-      <h3 class="page-break" style="margin-top:0">3.2 macOS 電腦（Apple Silicon，macOS 14 以上）</h3>
+      <h3>3.2 macOS 電腦（Apple Silicon，macOS 14 以上）</h3>
       <div class="ai-letter">
         <div class="ai-letter-head">
           <span>✦ 複製給 AI 助理（Mac 安裝）</span>
@@ -802,7 +820,8 @@ kbd {
       <p>存好之後下一句話立刻就能用，不必重開，以後也不用再輸入第二次。</p>
 
       <h3>3.3 Windows 電腦</h3>
-      <p>Windows 版一樣預設把語音送 Groq 雲端辨識（沒有金鑰或斷網時改用電腦裡的模型），AI 整理可選 Groq 或 DeepSeek。金鑰在右下角系統匣麥克風圖示的「服務與金鑰…」設定。目前和 Mac、Linux 的差別是送字方式：Windows 仍用「自動貼上」，遇到少數程式貼不進去時會改跳出文字視窗，文字也已經複製好，按 Ctrl+V 即可。</p>
+      <p><b>最簡單的方式：下載安裝檔。</b>到專案的 <a href="https://github.com/bjchen-pixel/NoHandsIME/releases/latest">Releases 頁面</a> 下載 <code>WhisperTyper-Setup-版本號.exe</code>，按兩下執行，跟著畫面按「下一步」即可，Python 環境會自動準備好。如果看到藍色的「Windows 已保護您的電腦」，點「其他資訊」→「仍要執行」（安裝檔沒有付費的數位簽章，所以 Windows 會先擋一下）。也可以照下面的紙條請 AI 助理幫你從原始碼安裝。</p>
+      <p>Windows 版一樣預設把語音送 Groq 雲端辨識（沒有金鑰或斷網時改用電腦裡的模型），金鑰在右下角系統匣麥克風圖示的「服務與金鑰…」設定。目前和 Mac、Linux 的差別是送字方式：Windows 仍用「自動貼上」，遇到少數程式貼不進去時會改跳出文字視窗，文字也已經複製好，按 Ctrl+V 即可。</p>
       <div class="ai-letter">
         <div class="ai-letter-head">
           <span>✦ 複製給 AI 助理（Windows 安裝）</span>
@@ -822,7 +841,7 @@ kbd {
   </section>
 
   <!-- CHAPTER 04 -->
-  <section class="chapter page-break" id="s4">
+  <section class="chapter" id="s4">
     <div class="ch-side">
       <div class="ch-no">04</div>
       <h2 class="ch-title">裝好之後：<br>每天怎麼用</h2>
@@ -862,6 +881,38 @@ kbd {
         <span class="light-pill"><span class="bulb r"></span><b>紅色</b>：正在聽你說話</span>
         <span class="light-pill"><span class="bulb y"></span><b>黃色</b>：辨識整理中</span>
         <span class="light-pill"><span class="bulb g"></span><b>灰色</b>：服務沒回應（見第 07 節）</span>
+      </div>
+
+      <h3>翻譯輸出：講中文，直接打出英文、日文或韓文</h3>
+      <p>要寫英文信、回日本客戶的訊息時，不用先打中文再貼去翻譯。在工具選單的「<b>翻譯輸出</b>」選「翻成英文」（或日文、韓文），之後照平常按熱鍵講中文，送進輸入框的就是譯文。贅字、說錯改口的部分一樣會先整理掉再翻。</p>
+      <table class="ed-table">
+        <thead>
+          <tr>
+            <th style="width:16%">平台</th>
+            <th style="width:46%">從哪裡打開</th>
+            <th style="width:38%">怎麼看出現在是翻譯模式</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><b>macOS</b></td>
+            <td>選單列麥克風圖示 →「翻譯輸出」</td>
+            <td>麥克風旁邊多了 <b>EN</b>／<b>JA</b>／<b>KO</b></td>
+          </tr>
+          <tr>
+            <td><b>Linux</b></td>
+            <td>右上角麥克風圖示 →「翻譯輸出」</td>
+            <td>圖示旁的文字多了「· EN」</td>
+          </tr>
+          <tr>
+            <td><b>Windows</b></td>
+            <td>右下角系統匣圖示（右鍵）→「翻譯輸出」</td>
+            <td>圖示右下角出現綠點；滑鼠移上去會寫出語言</td>
+          </tr>
+        </tbody>
+      </table>
+      <div class="sticky forest">
+        <b>幾個小提醒</b>：翻譯是在「AI 整理」那一步順便做的，所以要先選「AI 整理」模式，翻譯選單才能用；用的是你在「服務與金鑰…」選的那家服務，不用另外申請、也不會多一筆費用。萬一翻譯失敗（例如服務一時沒回應），會照樣送出中文並跳出「翻譯失敗，已送出中文」，你講的話不會不見。要換回中文，在「翻譯輸出」選「關閉」；這個設定會記住，重開電腦也一樣。
       </div>
 
       <h3>如果文字沒有直接打進去？</h3>
@@ -941,7 +992,7 @@ kbd {
   </section>
 
   <!-- CHAPTER 06 -->
-  <section class="chapter page-break" id="s6">
+  <section class="chapter" id="s6">
     <div class="ch-side">
       <div class="ch-no">06</div>
       <h2 class="ch-title">安心說明：<br>資料去哪裡了</h2>
@@ -960,7 +1011,7 @@ kbd {
           <tr>
             <td><b>三個平台相同</b></td>
             <td>送到 <b>Groq</b> 辨識（斷網或出錯時改用電腦裡的模型）。<br>若想<b>完全不送出</b>：在選單的「服務與金鑰…」把語音辨識選「本機（不送雲端）」。</td>
-            <td>「AI 整理」模式會送到「服務與金鑰…」選的那一家（Groq 或 DeepSeek）整理；改用其他模式就不送。</td>
+            <td>「AI 整理」模式會送到「服務與金鑰…」選的那一家整理（翻譯輸出也是同一家順便翻）；選本機模型（Ollama、LM Studio）或改用其他模式就不送雲端。</td>
           </tr>
         </tbody>
       </table>
@@ -979,7 +1030,7 @@ kbd {
       <div class="qa-grid">
         <div class="qa-card">
           <div class="qa-q">Q1：按熱鍵沒反應、圖示是灰色的？</div>
-          <div class="qa-a"><b>Linux</b>：登出桌面再登入一次。<br><b>Mac</b>：從上方選單點「重啟 Whisper 引擎」。</div>
+          <div class="qa-a"><b>Linux</b>：登出桌面再登入一次。<br><b>Mac</b>：從上方選單點「重啟並載入程式」。</div>
         </div>
         <div class="qa-card">
           <div class="qa-q">Q2：字沒有打進去，反而跳出小視窗？</div>
@@ -993,9 +1044,13 @@ kbd {
           <div class="qa-q">Q4：某個專有名詞一直反覆聽錯？</div>
           <div class="qa-a">把它加進選單的「自訂詞彙…」檔案裡（請參考第 05 節），存檔後下一句立即生效。</div>
         </div>
-        <div class="qa-card wide">
+        <div class="qa-card">
           <div class="qa-q">Q5：打字時輸入法變得怪怪的？（Linux）</div>
           <div class="qa-a">從螢幕右上角的系統輸入法選單，手動切回你平常習慣使用的輸入法即可。</div>
+        </div>
+        <div class="qa-card">
+          <div class="qa-q">Q6：開了翻譯，打出來卻還是中文？</div>
+          <div class="qa-a">如果有跳出「翻譯失敗，已送出中文」，通常是服務一時沒回應，再講一次就好。如果打出中文卻沒有任何提醒，到選單確認「翻譯輸出」不是「關閉」。</div>
         </div>
       </div>
 
@@ -1018,7 +1073,7 @@ kbd {
   <!-- COLOPHON -->
   <footer class="colophon">
     <span>NoHandsIME · 使用說明書（溫暖雜誌版）</span>
-    <span>2026-12-07 · 原始碼與技術細節：<a href="https://github.com/bjchen-pixel/NoHandsIME">github.com/bjchen-pixel/NoHandsIME</a></span>
+    <span>2026-12-10 · 原始碼與技術細節：<a href="https://github.com/bjchen-pixel/NoHandsIME">github.com/bjchen-pixel/NoHandsIME</a></span>
   </footer>
 
 </div>

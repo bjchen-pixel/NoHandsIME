@@ -1,0 +1,1098 @@
+<!DOCTYPE html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NoHandsIME 语音输入 使用说明书</title>
+<style>
+:root {
+  --paper: #fbf9f5;
+  --card: #ffffff;
+  --cream: #f3efe6;
+  --cream-deep: #e7e0d2;
+  --ink: #231f1c;
+  --ink-soft: #4a433d;
+  --ink-muted: #786f66;
+  --terracotta: #b84a27;
+  --terracotta-soft: #fcf1ed;
+  --terracotta-line: #edc7b9;
+  --sage: #2b6cb0;
+  --forest: #2b6752;
+  --forest-soft: #edf6f2;
+  --forest-line: #bcdbd0;
+  --amber: #9c5700;
+  --amber-soft: #fef6e6;
+  --amber-line: #f2d49b;
+  --serif: "Noto Serif CJK SC", "Songti SC", "SimSun", Georgia, serif;
+  --sans: "Noto Sans CJK SC", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  --mono: "Noto Sans Mono CJK SC", "Cascadia Mono", Consolas, monospace;
+}
+
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: #ebe6dc;
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: 15px;
+  line-height: 1.72;
+  -webkit-font-smoothing: antialiased;
+}
+
+.magazine {
+  max-width: 940px;
+  margin: 28px auto 68px;
+  background: var(--paper);
+  padding: 44px 48px 56px;
+  box-shadow: 0 14px 44px rgba(35, 31, 28, 0.09);
+  border: 1px solid var(--cream-deep);
+}
+
+/* Back to the project home (screen only) */
+.home-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  margin: -20px 0 18px;
+  padding: 10px 16px;
+  background: var(--terracotta-soft);
+  border: 1px solid var(--terracotta-line);
+  border-radius: 10px;
+  font-family: var(--sans);
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--terracotta);
+  text-decoration: none;
+}
+.lang-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin: -8px 0 18px;
+  font-family: var(--sans);
+  font-size: 14px;
+  color: var(--ink-soft);
+}
+.lang-bar a { color: var(--terracotta); font-weight: 600; text-decoration: none; }
+.lang-bar a:hover { text-decoration: underline; }
+.lang-bar b { color: var(--ink); }
+.home-bar:hover { background: #f8e2d9; }
+.home-bar small { font-weight: 500; color: var(--ink-soft); font-size: 13px; }
+
+/* Editorial Masthead */
+.masthead {
+  border-top: 3px solid var(--ink);
+  border-bottom: 1px solid var(--ink);
+  padding: 10px 0;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  color: var(--ink-soft);
+  font-weight: 600;
+}
+.masthead-brand {
+  color: var(--terracotta);
+  font-weight: 800;
+}
+
+.cover-lead {
+  padding: 26px 0 24px;
+  border-bottom: 2px double var(--cream-deep);
+  display: grid;
+  grid-template-columns: 1fr 220px;
+  gap: 28px;
+  align-items: center;
+}
+.cover-lead h1 {
+  font-family: var(--serif);
+  font-size: 31px;
+  line-height: 1.32;
+  font-weight: 900;
+  margin: 0 0 10px;
+  color: var(--ink);
+  letter-spacing: 0.01em;
+}
+.cover-lead .tagline {
+  font-size: 15.5px;
+  color: var(--ink-soft);
+  margin: 0;
+  line-height: 1.65;
+}
+.spec-ticket {
+  background: var(--cream);
+  border: 1px solid var(--cream-deep);
+  border-radius: 10px;
+  padding: 13px 15px;
+  font-size: 12.2px;
+  line-height: 1.6;
+  color: var(--ink-soft);
+  print-color-adjust: exact;
+  -webkit-print-color-adjust: exact;
+}
+.spec-ticket div + div {
+  margin-top: 5px;
+  padding-top: 5px;
+  border-top: 1px dashed var(--cream-deep);
+}
+.spec-ticket b { color: var(--ink); }
+
+/* Three Golden Rules Ribbon */
+.intro-ribbon {
+  margin: 22px 0 26px;
+}
+.ribbon-heading {
+  font-family: var(--serif);
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--terracotta);
+  letter-spacing: 0.05em;
+  margin-bottom: 11px;
+}
+.trio-notes {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+}
+.note-card {
+  background: var(--card);
+  border: 1px solid var(--cream-deep);
+  border-top: 4px solid var(--forest);
+  border-radius: 8px;
+  padding: 15px 16px;
+  break-inside: avoid;
+  page-break-inside: avoid;
+  print-color-adjust: exact;
+  -webkit-print-color-adjust: exact;
+}
+.note-card.accent { border-top-color: var(--terracotta); background: #fffdfb; }
+.note-num {
+  font-family: var(--serif);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ink-muted);
+  margin-bottom: 4px;
+}
+.note-card.accent .note-num { color: var(--terracotta); }
+.note-title {
+  font-family: var(--serif);
+  font-size: 15.5px;
+  font-weight: 800;
+  line-height: 1.4;
+  color: var(--ink);
+  margin-bottom: 6px;
+}
+.note-body {
+  font-size: 13px;
+  color: var(--ink-soft);
+  line-height: 1.62;
+}
+
+/* Two-Column Editorial Chapter Layout */
+.chapter {
+  display: grid;
+  grid-template-columns: 185px 1fr;
+  gap: 26px;
+  padding: 24px 0;
+  border-top: 1px solid var(--cream-deep);
+}
+.ch-side {
+  break-after: avoid;
+  page-break-after: avoid;
+}
+.ch-no {
+  font-family: var(--serif);
+  font-size: 34px;
+  font-weight: 900;
+  line-height: 1;
+  color: var(--terracotta);
+  margin-bottom: 6px;
+}
+.ch-title {
+  font-family: var(--serif);
+  font-size: 18.5px;
+  font-weight: 800;
+  line-height: 1.35;
+  margin: 0 0 8px;
+  color: var(--ink);
+}
+.ch-gist {
+  font-size: 12.5px;
+  color: var(--ink-muted);
+  line-height: 1.58;
+  margin: 0;
+  padding-left: 9px;
+  border-left: 2px solid var(--terracotta-line);
+}
+.ch-body > p:first-child { margin-top: 0; }
+
+h3 {
+  font-family: var(--serif);
+  font-size: 15.5px;
+  font-weight: 800;
+  color: var(--ink);
+  margin: 18px 0 8px;
+  break-after: avoid;
+  page-break-after: avoid;
+}
+p { margin: 8px 0; color: var(--ink-soft); }
+b, strong { color: var(--ink); font-weight: 700; }
+a { color: var(--terracotta); text-decoration: underline; text-underline-offset: 2px; }
+code {
+  font-family: var(--mono);
+  font-size: 0.87em;
+  background: var(--cream);
+  padding: 1px 6px;
+  border-radius: 4px;
+  color: var(--ink);
+}
+kbd {
+  font-family: var(--sans);
+  font-size: 0.84em;
+  font-weight: 700;
+  background: #fff;
+  color: var(--ink);
+  border: 1px solid #bfae99;
+  border-bottom-width: 2.5px;
+  border-radius: 5px;
+  padding: 1px 7px;
+  white-space: nowrap;
+}
+
+/* Journey Steps (4 steps) */
+.journey {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+  margin: 4px 0 12px;
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+.j-box {
+  background: var(--card);
+  border: 1px solid var(--cream-deep);
+  border-radius: 8px;
+  padding: 11px 13px;
+}
+.j-head {
+  font-weight: 750;
+  font-size: 13.8px;
+  color: var(--ink);
+  margin-bottom: 3px;
+}
+.j-head span {
+  color: var(--forest);
+  font-family: var(--serif);
+  margin-right: 6px;
+}
+.j-text {
+  font-size: 12.6px;
+  color: var(--ink-soft);
+  line-height: 1.56;
+}
+
+/* Sticky Note Callouts */
+.sticky {
+  border-radius: 8px;
+  padding: 11px 15px;
+  margin: 11px 0;
+  font-size: 13px;
+  line-height: 1.62;
+  break-inside: avoid;
+  page-break-inside: avoid;
+  print-color-adjust: exact;
+  -webkit-print-color-adjust: exact;
+}
+.sticky.forest {
+  background: var(--forest-soft);
+  border: 1px solid var(--forest-line);
+  border-left: 4px solid var(--forest);
+  color: #1f4739;
+}
+.sticky.amber {
+  background: var(--amber-soft);
+  border: 1px solid var(--amber-line);
+  border-left: 4px solid var(--amber);
+  color: #5c3705;
+}
+.sticky.terra {
+  background: var(--terracotta-soft);
+  border: 1px solid var(--terracotta-line);
+  border-left: 4px solid var(--terracotta);
+  color: #6b2510;
+}
+
+/* Editorial Tables */
+.ed-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 10px 0 14px;
+  font-size: 13.2px;
+  background: var(--card);
+  border-top: 2px solid var(--ink);
+  border-bottom: 2px solid var(--ink);
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+.ed-table th {
+  background: var(--cream);
+  color: var(--ink);
+  font-weight: 700;
+  font-size: 12.3px;
+  text-align: left;
+  padding: 8px 11px;
+  border-bottom: 1px solid var(--cream-deep);
+  print-color-adjust: exact;
+  -webkit-print-color-adjust: exact;
+}
+.ed-table td {
+  padding: 8px 11px;
+  border-bottom: 1px solid var(--cream);
+  color: var(--ink-soft);
+  vertical-align: top;
+}
+.ed-table tr:last-child td { border-bottom: none; }
+.ed-table tr.pick td {
+  background: var(--forest-soft);
+  print-color-adjust: exact;
+  -webkit-print-color-adjust: exact;
+}
+
+/* Letter-style AI Prompt Card */
+.ai-letter {
+  background: var(--card);
+  border: 1.5px solid var(--forest-line);
+  border-radius: 9px;
+  margin: 9px 0 14px;
+  overflow: hidden;
+  break-inside: avoid;
+  page-break-inside: avoid;
+  print-color-adjust: exact;
+  -webkit-print-color-adjust: exact;
+}
+.ai-letter.self-cmd {
+  border-color: var(--amber-line);
+  background: #fffdf9;
+}
+.ai-letter-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 6px 13px;
+  background: var(--forest-soft);
+  border-bottom: 1px solid var(--forest-line);
+  font-size: 12px;
+  font-weight: 750;
+  color: var(--forest);
+}
+.ai-letter.self-cmd .ai-letter-head {
+  background: var(--amber-soft);
+  border-bottom-color: var(--amber-line);
+  color: var(--amber);
+}
+.ai-letter pre {
+  margin: 0;
+  padding: 11px 14px;
+  font-family: var(--mono);
+  font-size: 12.3px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: var(--ink);
+}
+.copy-btn {
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 2px 10px;
+  border-radius: 99px;
+  border: 1px solid var(--forest);
+  background: var(--forest);
+  color: #fff;
+  cursor: pointer;
+}
+.ai-letter.self-cmd .copy-btn {
+  background: var(--amber);
+  border-color: var(--amber);
+}
+.copy-btn.done { background: #1e7a45 !important; border-color: #1e7a45 !important; }
+
+/* Linux Light Badges */
+.lights {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 8px 0 12px;
+}
+.light-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 11px;
+  border-radius: 99px;
+  background: var(--card);
+  border: 1px solid var(--cream-deep);
+  font-size: 12.5px;
+  color: var(--ink);
+  print-color-adjust: exact;
+  -webkit-print-color-adjust: exact;
+}
+.bulb {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  display: inline-block;
+  print-color-adjust: exact;
+  -webkit-print-color-adjust: exact;
+}
+.bulb.b { background: #2563eb; }
+.bulb.r { background: #dc2626; }
+.bulb.y { background: #d97706; }
+.bulb.g { background: #94a3b8; }
+
+/* Q&A Rescue Cards */
+.qa-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 9px;
+  margin: 8px 0 12px;
+}
+.qa-card {
+  background: var(--card);
+  border: 1px solid var(--cream-deep);
+  border-radius: 8px;
+  padding: 10px 12px;
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+.qa-q {
+  font-weight: 750;
+  font-size: 13px;
+  color: var(--terracotta);
+  margin-bottom: 4px;
+}
+.qa-a {
+  font-size: 12.5px;
+  color: var(--ink-soft);
+  line-height: 1.55;
+}
+
+.colophon {
+  margin-top: 24px;
+  padding-top: 12px;
+  border-top: 2px solid var(--ink);
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--ink-muted);
+}
+
+.qa-card.wide { grid-column: 1 / -1; }
+
+@media screen and (max-width: 760px) {
+  .magazine { margin: 0; padding: 24px 18px 44px; }
+  .cover-lead, .trio-notes, .chapter, .journey, .qa-grid { grid-template-columns: 1fr; }
+  .chapter { gap: 10px; }
+}
+
+/* Print Layout for A4 Warm Editorial */
+@page {
+  size: A4;
+  margin: 9.5mm 11mm 10mm;
+}
+@media print {
+  .home-bar, .lang-bar { display: none; }
+  body {
+    background: #ffffff;
+    font-size: 9pt;
+    line-height: 1.48;
+  }
+  .magazine {
+    max-width: none;
+    margin: 0;
+    padding: 0;
+    border: none;
+    box-shadow: none;
+    background: #ffffff;
+  }
+  .masthead { padding: 5pt 0; font-size: 7.8pt; }
+  .cover-lead {
+    padding: 13pt 0 12pt;
+    grid-template-columns: 1fr 175pt;
+    gap: 16pt;
+  }
+  .cover-lead h1 { font-size: 19.5pt; margin-bottom: 5pt; }
+  .cover-lead .tagline { font-size: 9.6pt; }
+  .spec-ticket { padding: 7.5pt 10pt; font-size: 8pt; line-height: 1.48; }
+
+  .intro-ribbon { margin: 11pt 0 13pt; }
+  .ribbon-heading { font-size: 9.5pt; margin-bottom: 6pt; }
+  .trio-notes { gap: 8pt; }
+  .note-card { padding: 8.5pt 10pt; }
+  .note-num { font-size: 7.8pt; }
+  .note-title { font-size: 9.8pt; margin-bottom: 3.5pt; }
+  .note-body { font-size: 8.2pt; line-height: 1.48; }
+
+  .chapter {
+    grid-template-columns: 102pt 1fr;
+    gap: 13pt;
+    padding: 8.5pt 0;
+  }
+  .chapter.page-break { border-top: none; padding-top: 2pt; }
+  .ch-no { font-size: 19pt; margin-bottom: 2pt; }
+  .ch-title { font-size: 11.2pt; margin-bottom: 4pt; }
+  .ch-gist { font-size: 7.8pt; line-height: 1.44; }
+
+  h3 { font-size: 9.5pt; margin: 7.5pt 0 4pt; }
+  p { margin: 3.8pt 0; }
+
+  .journey { gap: 6pt; margin: 2pt 0 7pt; }
+  .j-box { padding: 6.5pt 8.5pt; }
+  .j-head { font-size: 8.9pt; }
+  .j-text { font-size: 8pt; line-height: 1.45; }
+
+  .sticky { padding: 6pt 9pt; margin: 6pt 0; font-size: 8.1pt; line-height: 1.46; }
+  .ed-table { font-size: 8pt; margin: 4.5pt 0 6.5pt; }
+  .ed-table th { font-size: 7.8pt; padding: 3.8pt 6.5pt; }
+  .ed-table td { padding: 3.8pt 6.5pt; }
+
+  .ai-letter { margin: 4pt 0 6pt; border-radius: 6pt; }
+  .ai-letter-head { padding: 3pt 8pt; font-size: 7.6pt; }
+  .ai-letter pre { padding: 5pt 8.5pt; font-size: 7.25pt; line-height: 1.37; }
+  .copy-btn { display: none; }
+
+  .lights { gap: 4pt; margin: 4pt 0 6pt; }
+  .light-pill { padding: 2.5pt 6pt; font-size: 7.5pt; }
+  .bulb { width: 7px; height: 7px; }
+
+  .qa-grid { gap: 6pt; margin: 5pt 0 8pt; }
+  .qa-card { padding: 6.5pt 8.5pt; }
+  .qa-q { font-size: 8.5pt; margin-bottom: 2pt; }
+  .qa-a { font-size: 8pt; line-height: 1.45; }
+
+  .colophon { margin-top: 10pt; padding-top: 6pt; font-size: 7.8pt; }
+  .page-break { break-before: page; page-break-before: always; }
+}
+</style>
+</head>
+<body>
+<div class="magazine">
+
+  <a class="home-bar" href="https://github.com/bjchen-pixel/NoHandsIME">← 回 NoHandsIME 项目主页 <small>（GitHub：下载、原代码、版本更新）</small></a>
+
+  <nav class="lang-bar" aria-label="Language"><a href="NoHandsIME-使用說明書.html" hreflang="zh-TW">繁體中文</a> · <a href="NoHandsIME-User-Guide.html" hreflang="en">English</a> · <b>简体中文</b> · <a href="NoHandsIME-取扱説明書.html" hreflang="ja">日本語</a> · <a href="NoHandsIME-사용설명서.html" hreflang="ko">한국어</a></nav>
+
+
+
+
+
+  <!-- MASTHEAD -->
+  <div class="masthead">
+    <span class="masthead-brand">NOHANDSIME · 生活工具指南</span>
+    <span>给不写程序的人读的语音输入说明书</span>
+    <span>第三版 · 2026-12-10 · <a href="https://github.com/bjchen-pixel/NoHandsIME">GitHub 原代码</a></span>
+  </div>
+
+  <!-- COVER LEAD -->
+  <section class="cover-lead">
+    <div>
+      <h1>按一个键开口说话，<br>字就干净落在光标里。</h1>
+      <p class="tagline">不用切输入法、不用背终端指令。把繁琐的安装交给 AI 助理跑腿，你只要自然说话，让电脑帮你把口语变成通顺好读的繁体中文。</p>
+    </div>
+    <aside class="spec-ticket">
+      <div><b>适用平台</b><br>Linux 完整支持 · macOS 14+（Apple Silicon）· Windows 10/11</div>
+      <div><b>事前准备</b><br>稳定网络 ＋ 免费 Groq 账号</div>
+      <div><b>安装难度</b><br>拷贝粘贴即可（约 15～30 分钟）</div>
+    </aside>
+  </section>
+
+  <!-- THREE GOLDEN PRINCIPLES -->
+  <section class="intro-ribbon">
+    <div class="ribbon-heading">✦ 翻开之前，先记住这三件小事</div>
+    <div class="trio-notes">
+      <div class="note-card">
+        <div class="note-num">重点一 · 日常怎么用</div>
+        <div class="note-title">按一下说话，再按一下就出字</div>
+        <div class="note-body">完全不必切换输入法或拷贝粘贴。讲 20 秒的话，按停后大约 1～4 秒就会出字，还会自动帮你擦掉「呃、那个」并补上标点符号。</div>
+      </div>
+      <div class="note-card">
+        <div class="note-num">重点二 · 软件怎么装</div>
+        <div class="note-title">拷贝现成纸条，请 AI 助理帮你装</div>
+        <div class="note-body">这本手册在每个需要动手的地方，都准备好了「拷贝给 AI 助理」的文本框。你不必看懂技术指令，只要回答 AI 的提问、需要密码时自己敲进去就好。</div>
+      </div>
+      <div class="note-card accent">
+        <div class="note-num">重点三 · 唯一的安全铁则</div>
+        <div class="note-title">密钥自己输入，绝不贴进 AI 对话框</div>
+        <div class="note-body">Groq 密钥就像你的银行提款密码。请一律通过本工具的设置窗口或系统钥匙圈亲自输入；AI 助理只负责帮你把输入窗口准备好。</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- CHAPTER 01 -->
+  <section class="chapter" id="s1">
+    <div class="ch-side">
+      <div class="ch-no">01</div>
+      <h2 class="ch-title">这个工具<br>帮你做什么</h2>
+      <p class="ch-gist">从开口到文本上屏幕，背后自动完成四个动作。</p>
+    </div>
+    <div class="ch-body">
+      <div class="journey">
+        <div class="j-box">
+          <div class="j-head"><span>①</span>按下热键录音</div>
+          <div class="j-text">按一下热键开始收音，讲完话再按一下同一个键结束。</div>
+        </div>
+        <div class="j-box">
+          <div class="j-head"><span>②</span>云端一秒听写</div>
+          <div class="j-text">声音送往 Groq 云端辨识（约 1 秒）。万一断网会自动改用电脑里的模型，虽然较慢但照样能出字。</div>
+        </div>
+        <div class="j-box">
+          <div class="j-head"><span>③</span>整理成你想表达的话</div>
+          <div class="j-text">删掉赘字、讲错改口只留最后修正版、补齐标点并转成台湾繁体。</div>
+        </div>
+        <div class="j-box">
+          <div class="j-head"><span>④</span>送进光标所在位置</div>
+          <div class="j-text">不管是浏览器、聊天软件、Word 文档或程序编辑器，光标在哪里，字就打在哪里。</div>
+        </div>
+      </div>
+
+      <div class="sticky forest">
+        <b>特别留意：它是「听写员」，不是「聊天机器人」</b>——它不会回答你说的话。举例来说，如果你对着麦克风说「帮我写一首诗」，屏幕上打出来的就是「帮我写一首诗」这六个字，不会真的写一首诗给你。
+      </div>
+
+      <h3>三种模式自由切换</h3>
+      <table class="ed-table">
+        <thead>
+          <tr>
+            <th style="width:24%">模式</th>
+            <th style="width:45%">打出来的样子</th>
+            <th style="width:31%">适合什么时候用</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr class="pick">
+            <td><b>AI 整理</b>（默认）</td>
+            <td>句子通顺、有标点符号、自动去掉口头赘字</td>
+            <td>绝大多数日常情境</td>
+          </tr>
+          <tr>
+            <td><b>本机去赘词</b></td>
+            <td>只靠电脑固定规则去掉「呃、嗯」，不送云端 AI 整理</td>
+            <td>不想让文本经过 AI 润饰时</td>
+          </tr>
+          <tr>
+            <td><b>原文</b></td>
+            <td>保留语音辨识听出来的原貌，只转成繁体字</td>
+            <td>想检查它到底听到了什么时</td>
+          </tr>
+        </tbody>
+      </table>
+      <p style="font-size:12.5px;color:var(--ink-muted)">从哪里切换？Linux 点屏幕右上角麦克风图标 · Mac 点屏幕上方菜单栏 · Windows 点右下角系统托盘。</p>
+    </div>
+  </section>
+
+  <!-- CHAPTER 02 -->
+  <section class="chapter page-break" id="s2">
+    <div class="ch-side">
+      <div class="ch-no">02</div>
+      <h2 class="ch-title">开始之前：<br>领取免费密钥</h2>
+      <p class="ch-gist">每天免费 8 小时额度，一般人根本用不完。</p>
+    </div>
+    <div class="ch-body">
+      <p>Groq 是一家美国 AI 云端服务，这个工具靠它来快速辨识语音与整理文本。<b>免费方案每天可辨识 8 小时录音</b>，日常办公绰绰有余。只要三步就能拿到密钥：</p>
+      <table class="ed-table">
+        <thead>
+          <tr>
+            <th style="width:20%">步骤</th>
+            <th style="width:80%">操作方式</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><b>1. 免费注册</b></td>
+            <td>打开 Groq 主控台 <a href="https://console.groq.com">https://console.groq.com</a>，直接用 Google 账号或 Email 登录。</td>
+          </tr>
+          <tr>
+            <td><b>2. 创建密钥</b></td>
+            <td>在左边菜单点「API Keys」→「Create API Key」，名称随意取（例如「我的笔电」）。建议每台电脑各自建一把，哪台电脑出状况只要单独作废那一把就好。</td>
+          </tr>
+          <tr>
+            <td><b>3. 先拷贝起来</b></td>
+            <td>按下拷贝。密钥是一串以 <code>gsk_</code> 开头、共 56 个字符的英数字。<b>这个画面一旦关掉就再也看不到了</b>，所以拷贝好之后请直接翻到下一节安装。</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <div class="sticky terra">
+        <b>安全叮咛：密钥就是密码！</b>请不要贴进 AI 助理对话框、不要传给别人、也不要存在云端记事本里。万一不小心外流了也别紧张，回到 Groq 的「API Keys」页面把旧的删掉，重开一把新的就安全了。
+      </div>
+    </div>
+  </section>
+
+  <!-- CHAPTER 03 -->
+  <section class="chapter" id="s3">
+    <div class="ch-side">
+      <div class="ch-no">03</div>
+      <h2 class="ch-title">安装工程：<br>交给 AI 助理</h2>
+      <p class="ch-gist">把提示词贴给能操作电脑的 AI，跟著白话引导走。</p>
+    </div>
+    <div class="ch-body">
+      <p>这里说的「AI 助理」，是指<b>能在你电脑里运行指令的 AI</b>，像是 <b>Claude Code</b>，或是桌面版 Claude、ChatGPT 里面能操作电脑的功能。如果你用的是网页版聊天机器人，它没办法直接帮你按，只能教你怎么做——那就照着它说的一步一步做即可。</p>
+
+      <div class="sticky forest">
+        <b>安装过程长怎样？</b>AI 会先去读项目里的安装说明，接着一步步帮你装；每做一步之前，它都会先用一两句白话告诉你要做什么。遇到需要系统管理员密码（<code>sudo</code>）时，由你自己在终端输入。全程大约 <b>15～30 分钟</b>，大部分时间都在等下载。
+      </div>
+
+      <h3>3.1 Linux 电脑（Ubuntu、Zorin 等 GNOME 桌面）</h3>
+      <div class="ai-letter">
+        <div class="ai-letter-head">
+          <span>✦ 拷贝给 AI 助理（Linux 全新安装）</span>
+          <button type="button" class="copy-btn">拷贝文本</button>
+        </div>
+        <pre>请帮我在这台 Linux 电脑安装 NoHandsIME 语音输入工具。
+项目在 https://github.com/bjchen-pixel/NoHandsIME ，请先下载到我的家目录。
+
+请照 linux/README.md 的〈全新安装〉一步一步做：
+- 每一步先用一两句白话告诉我要做什么、为什么，再运行。
+- 需要 sudo 密码时，让我自己在终端输入。
+- 热键请先问我想用哪个键。
+- 不要要求我把 API 密钥贴到对话里。密钥我会在安装完后，从右上角麦克风图标的「服务与密钥…」自己输入。
+- 需要注销再登录、或重新开机时，先提醒我存好手边的工作。
+
+全部做完后运行 bash linux/doctor.sh，全部 ✅ 才算完成；有 ❌ 就照它的提示修好。</pre>
+      </div>
+      <p><b>装好之后怎么填密钥</b>：点屏幕右上角的麦克风图标 →「服务与密钥…」→ Groq 那一列按「设置…」→ 粘贴密钥。窗口会当场检查长度与格式对不对，按下存盘后还会实际连接验证一次，状态变成「可以使用 ✓」就完成了。</p>
+
+      <h3>3.2 macOS 电脑（Apple Silicon，macOS 14 以上）</h3>
+      <div class="ai-letter">
+        <div class="ai-letter-head">
+          <span>✦ 拷贝给 AI 助理（Mac 安装）</span>
+          <button type="button" class="copy-btn">拷贝文本</button>
+        </div>
+        <pre>请帮我在这台 Mac 安装 NoHandsIME 语音输入工具。
+项目在 https://github.com/bjchen-pixel/NoHandsIME ，请先下载下来。
+
+请照 mac/README.md 的〈全新安装〉一步一步做：
+- 在项目根目录建好 Python 环境（venv），用 mac/requirements.txt 安装套件，再用 ./build.sh 编译、./start.sh 启动。
+- 每一步先用一两句白话告诉我要做什么、为什么。
+- 不要要求我把 API 密钥贴到对话里。密钥我会在装好之后，从菜单栏麦克风图标的「服务与密钥…」自己输入。
+- 需要我在「系统设置」里授权的地方，告诉我要点哪里。</pre>
+      </div>
+
+      <p>安装途中有两项系统授权，Mac 会请你点头同意，<b>各做一次就好</b>：</p>
+      <table class="ed-table">
+        <thead>
+          <tr>
+            <th style="width:17%">授权名称</th>
+            <th style="width:48%">去哪里点开</th>
+            <th style="width:35%">为什么需要它</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><b>麦克风</b></td>
+            <td>第一次按录音时会自动跳出窗口询问，按「允许」</td>
+            <td>这样才听得到你说话</td>
+          </tr>
+          <tr>
+            <td><b>辅助使用</b></td>
+            <td>系统设置 → 隐私权与安全性 → 辅助使用 → 打开 WhisperTyper（NoHandsIME 安装后的程序名称暂时仍是 WhisperTyper；菜单栏也有「打开系统『辅助使用』设置…」可直接跳过去）</td>
+            <td>让热键在任何软件里都能用，并把文本送进别的程序输入框</td>
+          </tr>
+        </tbody>
+      </table>
+      <p style="font-size:12.6px">※ 日后更新版本如果发现热键突然没反应，回到「辅助使用」把 WhisperTyper <b>关掉再重新打开</b>就会恢复。</p>
+
+      <p><b>装好之后怎么填密钥</b>：点击单列的麦克风图标 →「服务与密钥…」→ Groq 那一列按「设置…」→ 粘贴密钥（只会显示圆点）。存盘后会实际连接验证一次，状态变成「可以使用 ✓」就完成了。</p>
+      <p style="font-size:12.6px">※ 习惯用 Mac 钥匙圈的人，也可以改在「终端」亲自运行下面这一行（会请你粘贴密钥两次，<b>粘贴时画面上完全不会出现任何字，这是正常的保护设计</b>）。两边都有时，以窗口存的为准。</p>
+      <div class="ai-letter self-cmd">
+        <div class="ai-letter-head">
+          <span>◆ 在「终端」亲自运行（不要贴给 AI）</span>
+          <button type="button" class="copy-btn">拷贝指令</button>
+        </div>
+        <pre>security add-generic-password -a "$USER" -s GROQ_API_KEY -w</pre>
+      </div>
+      <p>存好之后下一句话立刻就能用，不必重开，以后也不用再输入第二次。</p>
+
+      <h3>3.3 Windows 电脑</h3>
+      <p><b>最简单的方式：下载安装包。</b>到项目的 <a href="https://github.com/bjchen-pixel/NoHandsIME/releases/latest">Releases 页面</a> 下载 <code>WhisperTyper-Setup-版本号.exe</code>，按两下运行，跟着画面按「下一步」即可，Python 环境会自动准备好。如果看到蓝色的「Windows 已保护您的电脑」，点「其他信息」→「仍要运行」（安装包没有付费的数字签名，所以 Windows 会先挡一下）。也可以照下面的纸条请 AI 助理帮你从原代码安装。</p>
+      <p>Windows 版一样默认把语音送 Groq 云端辨识（没有密钥或断网时改用电脑里的模型），密钥在右下角系统托盘麦克风图标的「服务与密钥…」设置。目前和 Mac、Linux 的差别是送字方式：Windows 仍用「自动粘贴」，遇到少数程序贴不进去时会改跳出文本窗口，文本也已经拷贝好，按 Ctrl+V 即可。</p>
+      <div class="ai-letter">
+        <div class="ai-letter-head">
+          <span>✦ 拷贝给 AI 助理（Windows 安装）</span>
+          <button type="button" class="copy-btn">拷贝文本</button>
+        </div>
+        <pre>请帮我在这台 Windows 电脑安装 NoHandsIME 语音输入工具。
+项目在 https://github.com/bjchen-pixel/NoHandsIME ，请先下载下来。
+
+请照 windows/README.md 做（setup.bat、start.bat），每一步先用一两句白话告诉我要做什么。
+不要要求我把 API 密钥贴到对话里，我会在装好之后从系统托盘图标的「服务与密钥…」自己设置。</pre>
+      </div>
+
+      <div class="sticky amber">
+        <b>目前的限制说明</b>：这是作者日常自用后开源分享的工具，三个平台的成熟度不同（Mac、Linux 是主力；Windows 功能相同，但送字仍用自动粘贴的旧方式）。AI 助理安装时遇到需要依你电脑调整的地方，会主动停下来问你，照它的建议设置就好。
+      </div>
+    </div>
+  </section>
+
+  <!-- CHAPTER 04 -->
+  <section class="chapter" id="s4">
+    <div class="ch-side">
+      <div class="ch-no">04</div>
+      <h2 class="ch-title">装好之后：<br>每天怎么用</h2>
+      <p class="ch-gist">记住你的专属热键，看灯号就知道状态。</p>
+    </div>
+    <div class="ch-body">
+      <table class="ed-table">
+        <thead>
+          <tr>
+            <th style="width:16%">平台</th>
+            <th style="width:54%">开始 ／ 停止录音按哪个键</th>
+            <th style="width:30%">工具图标在哪里</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><b>Linux</b></td>
+            <td>默认为 <kbd>変换</kbd> 键（日文键盘空白键右边；安装时可换成任何顺手的键）</td>
+            <td>屏幕右上角麦克风图标</td>
+          </tr>
+          <tr>
+            <td><b>macOS</b></td>
+            <td>菜单「快捷键与录音模式…」里面你设置的那颗键</td>
+            <td>屏幕上方菜单栏</td>
+          </tr>
+          <tr>
+            <td><b>Windows</b></td>
+            <td><kbd>右 Alt</kbd> 键；录音中想取消可按 <kbd>Esc</kbd></td>
+            <td>屏幕右下角系统托盘</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <h3>看图标颜色就知道它在忙什么（Linux）</h3>
+      <div class="lights">
+        <span class="light-pill"><span class="bulb b"></span><b>蓝色</b>：待命准备中</span>
+        <span class="light-pill"><span class="bulb r"></span><b>红色</b>：正在听你说话</span>
+        <span class="light-pill"><span class="bulb y"></span><b>黄色</b>：辨识整理中</span>
+        <span class="light-pill"><span class="bulb g"></span><b>灰色</b>：服务没回应（见第 07 节）</span>
+      </div>
+
+      <h3>翻译输出：讲中文，直接打出英文、日文或韩文</h3>
+      <p>要写英文信、回日本客户的消息时，不用先打中文再贴去翻译。在工具菜单的「<b>翻译输出</b>」选「翻成英文」（或日文、韩文），之后照平常按热键讲中文，送进输入框的就是译文。赘字、说错改口的部分一样会先整理掉再翻。</p>
+      <table class="ed-table">
+        <thead>
+          <tr>
+            <th style="width:16%">平台</th>
+            <th style="width:46%">从哪里打开</th>
+            <th style="width:38%">怎么看出现在是翻译模式</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><b>macOS</b></td>
+            <td>菜单栏麦克风图标 →「翻译输出」</td>
+            <td>麦克风旁边多了 <b>EN</b>／<b>JA</b>／<b>KO</b></td>
+          </tr>
+          <tr>
+            <td><b>Linux</b></td>
+            <td>右上角麦克风图标 →「翻译输出」</td>
+            <td>图标旁的文本多了「· EN」</td>
+          </tr>
+          <tr>
+            <td><b>Windows</b></td>
+            <td>右下角系统托盘图标（右键）→「翻译输出」</td>
+            <td>图标右下角出现绿点；鼠标移上去会写出语言</td>
+          </tr>
+        </tbody>
+      </table>
+      <div class="sticky forest">
+        <b>几个小提醒</b>：翻译是在「AI 整理」那一步顺便做的，所以要先选「AI 整理」模式，翻译菜单才能用；用的是你在「服务与密钥…」选的那家服务，不用另外申请、也不会多一笔费用。万一翻译失败（例如服务一时没回应），会照样送出中文并跳出「翻译失败，已送出中文」，你讲的话不会不见。要换回中文，在「翻译输出」选「关闭」；这个设置会记住，重开电脑也一样。
+      </div>
+
+      <h3>如果文本没有直接打进去？</h3>
+      <p>当你停在<b>密码栏</b>，或系统一时找不到可以打字的地方时，工具不会乱敲键盘，而是贴心地<b>把整段字放进剪贴板，并跳出一个显示全文的小窗口</b>。只要点回你想输入的格子，按 <kbd>Ctrl</kbd>+<kbd>V</kbd>（Mac 是 <kbd>⌘</kbd>+<kbd>V</kbd>）粘贴就好。</p>
+    </div>
+  </section>
+
+  <!-- CHAPTER 05 -->
+  <section class="chapter" id="s5">
+    <div class="ch-side">
+      <div class="ch-no">05</div>
+      <h2 class="ch-title">越用越懂你：<br>自订专属词汇</h2>
+      <p class="ch-gist">把常讲的人名、产品名写进词汇档，存盘即生效。</p>
+    </div>
+    <div class="ch-body">
+      <p>语音辨识最容易听歪的，通常是你生活与工作里常讲的<b>专有名词</b>：产品名、人名、公司名、中英夹杂的词。从工具菜单点开「<b>自订词汇…</b>」写进去，存盘之后，下一句话就立刻变准！</p>
+
+      <table class="ed-table">
+        <thead>
+          <tr>
+            <th style="width:20%">段落标题</th>
+            <th style="width:46%">里面该写什么</th>
+            <th style="width:34%">实际例子</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code># 常用词</code></td>
+            <td>一行一个，<b>最容易被听错的放最前面</b>（只有前面约 16 个会直接用在语音辨识阶段）</td>
+            <td><code>ChatGPT</code></td>
+          </tr>
+          <tr>
+            <td><code># 易混淆词组</code></td>
+            <td>发音很像、而且两个都是真的词，交给 AI 依照前后文帮你选对字</td>
+            <td><code>Groq（AI 服务） / Grok（X 的聊天机器人）</code></td>
+          </tr>
+          <tr>
+            <td><code># 固定改正</code></td>
+            <td>每次都错成同一个模样、而且错的那个字在任何地方都不可能是对的</td>
+            <td><code>CyberGPD =&gt; ChatGPT</code></td>
+          </tr>
+        </tbody>
+      </table>
+
+      <p><b>不知道该填哪些词？请 AI 从过去对话帮你找！</b>如果你平常就习惯用语音跟 Claude 或 ChatGPT 聊天，你们过去的对话纪录里早就记下了你常被听错的字。把下面这段贴给 Claude App（记得先去设置打开「搜索并参考过去的对话」）或 ChatGPT，它就会帮你整理好一份现成清单：</p>
+
+      <div class="ai-letter">
+        <div class="ai-letter-head">
+          <span>✦ 拷贝给 Claude App 或 ChatGPT（整理专属于你的词汇清单）</span>
+          <button type="button" class="copy-btn">拷贝文本</button>
+        </div>
+        <pre>我平常用语音输入跟你对话，所以我传给你的消息里，常有语音辨识听错的字。我想用这些真实的错误来改善我的语音输入工具。
+
+请搜索并翻阅我们过去所有能找到的对话，专门看「我」传的消息，找出：
+1. 语音辨识听错的字：句子里不合理、明显不是我本意的词（例如你当时依上下文理解成别的词，或我后来自己更正）。
+2. 我常提到、而且容易被听错的词：英文产品名、公司名、AI 模型名、技术缩写、中英夹杂的英文词、我工作上的专业术语。
+3. 发音相同或很像、两个都是真的词、只能靠上下文分辨的组合。
+
+请不要列日常中文词、很常见的英文缩写（AI、CPU、USB），也不要列只是猜测、找不到证据的错误。
+
+只输出下面格式的代码区块，区块外不要有任何说明：
+- 常用词：一行一个，用正确写法，越容易被听错的排越前面，最多 50 个
+- 易混淆词组：一行一组，同组的词用「 / 」分隔，每个词后面用括号加不超过 10 个字的说明
+- 固定改正：一行一笔「错的写法 => 正确写法（出现次数）」（括号里的次数只是方便我判断，程序读词汇档时会自动忽略），只放错的写法在别的情境不可能是正确的词
+
+# 常用词
+词1
+
+# 易混淆词组
+词A（说明） / 词B（说明）
+
+# 固定改正
+错的写法 => 正确写法（3 次）</pre>
+      </div>
+      <p>拿到结果后，先检查一下、删掉你觉得不对的词，剩下的直接贴进词汇档存盘就好。</p>
+    </div>
+  </section>
+
+  <!-- CHAPTER 06 -->
+  <section class="chapter" id="s6">
+    <div class="ch-side">
+      <div class="ch-no">06</div>
+      <h2 class="ch-title">安心说明：<br>数据去哪里了</h2>
+      <p class="ch-gist">清楚透明的录音与文本去向，也可切换为纯本机。</p>
+    </div>
+    <div class="ch-body">
+      <table class="ed-table">
+        <thead>
+          <tr>
+            <th style="width:17%">平台</th>
+            <th style="width:51%">你的录音去哪里</th>
+            <th style="width:32%">辨识出来的文本去哪里</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><b>三个平台相同</b></td>
+            <td>送到 <b>Groq</b> 辨识（断网或出错时改用电脑里的模型）。<br>若想<b>完全不送出</b>：在菜单的「服务与密钥…」把语音辨识选「本机（不送云端）」。</td>
+            <td>「AI 整理」模式会送到「服务与密钥…」选的那一家整理（翻译输出也是同一家顺便翻）；选本机模型（Ollama、LM Studio）或改用其他模式就不送云端。</td>
+          </tr>
+        </tbody>
+      </table>
+      <p style="font-size:12.8px">Groq 的服务合约明订<b>不能拿你的数据训练模型</b>，且默认不保留数据；只有在排查系统问题或调查滥用时才会暂存，最长 30 天（依 Groq 官方「Your Data」说明与服务合约第 4 条，2026-11-08 查证）。另外，Linux 版会在你自己的电脑里保留最近 200 笔录音，方便比较与改善辨识效果，若不需要也可以在设置里关掉。</p>
+    </div>
+  </section>
+
+  <!-- CHAPTER 07 -->
+  <section class="chapter" id="s7">
+    <div class="ch-side">
+      <div class="ch-no">07</div>
+      <h2 class="ch-title">遇到小状况：<br>一样交给 AI</h2>
+      <p class="ch-gist">先看这五张急救卡，还不行就贴诊断纸条给 AI。</p>
+    </div>
+    <div class="ch-body">
+      <div class="qa-grid">
+        <div class="qa-card">
+          <div class="qa-q">Q1：按热键没反应、图标是灰色的？</div>
+          <div class="qa-a"><b>Linux</b>：注销桌面再登录一次。<br><b>Mac</b>：从上方菜单点「重启并引导程序」。</div>
+        </div>
+        <div class="qa-card">
+          <div class="qa-q">Q2：字没有打进去，反而跳出小窗口？</div>
+          <div class="qa-a">这是正常的保护机制（遇到密码栏或找不到输入框），点回目标处按 <kbd>Ctrl</kbd>+<kbd>V</kbd>（Mac 按 <kbd>⌘</kbd>+<kbd>V</kbd>）粘贴即可。</div>
+        </div>
+        <div class="qa-card">
+          <div class="qa-q">Q3：出字速度怎么突然变得很慢？</div>
+          <div class="qa-a">可能是断网或 Groq 暂时不能用，工具自动改用电脑里的模型了；等网络恢复后就会自动切换回来。如果同时跳出「密钥被拒绝」的提醒，代表密钥过期或被撤销，到 Groq 重开一把，再从菜单的「服务与密钥…」换上即可。</div>
+        </div>
+        <div class="qa-card">
+          <div class="qa-q">Q4：某个专有名词一直反复听错？</div>
+          <div class="qa-a">把它加进菜单的「自订词汇…」文件里（请参考第 05 节），存盘后下一句立即生效。</div>
+        </div>
+        <div class="qa-card">
+          <div class="qa-q">Q5：打字时输入法变得怪怪的？（Linux）</div>
+          <div class="qa-a">从屏幕右上角的系统输入法菜单，手动切回你平常习惯使用的输入法即可。</div>
+        </div>
+        <div class="qa-card">
+          <div class="qa-q">Q6：开了翻译，打出来却还是中文？</div>
+          <div class="qa-a">如果有跳出「翻译失败，已送出中文」，通常是服务一时没回应，再讲一次就好。如果打出中文却没有任何提醒，到菜单确认「翻译输出」不是「关闭」。</div>
+        </div>
+      </div>
+
+      <p>如果试过还是没修好，把下面这段贴给能操作电脑的 AI 助理，并在第一行写下发生了什么事：</p>
+      <div class="ai-letter">
+        <div class="ai-letter-head">
+          <span>✦ 拷贝给 AI 助理（请它帮你查纪录找原因）</span>
+          <button type="button" class="copy-btn">拷贝文本</button>
+        </div>
+        <pre>我的 NoHandsIME 语音输入出问题了：（在这里描述，例如「按热键没反应」「字打不进 Chrome」）
+
+请帮我找原因：
+- Linux：运行 journalctl --user -u voicetyper -n 80 看纪录（一定要加 -u，不然会很慢），再对照项目 linux/README.md 的〈疑难排解〉。也可以运行 bash linux/doctor.sh。
+- Mac：看 /tmp/whisper_app.log 与 /tmp/whisper_server.log 的最后 80 行，再对照 mac/README.md。
+先用白话告诉我原因和你打算怎么修，我同意后再动手。不要印出或要求任何密钥的内容。</pre>
+      </div>
+    </div>
+  </section>
+
+  <!-- COLOPHON -->
+  <footer class="colophon">
+    <span>NoHandsIME · 使用说明书（温暖杂志版）</span>
+    <span>2026-12-10 · 原代码与技术细节：<a href="https://github.com/bjchen-pixel/NoHandsIME">github.com/bjchen-pixel/NoHandsIME</a></span>
+  </footer>
+
+</div>
+
+<script>
+document.querySelectorAll('.copy-btn').forEach(function (btn) {
+  btn.addEventListener('click', function () {
+    var text = btn.closest('.ai-letter').querySelector('pre').innerText;
+    navigator.clipboard.writeText(text).then(function () {
+      var orig = btn.textContent;
+      btn.textContent = '已复制 ✓';
+      btn.classList.add('done');
+      setTimeout(function () {
+        btn.textContent = orig;
+        btn.classList.remove('done');
+      }, 1800);
+    });
+  });
+});
+</script>
+</body>
+</html>

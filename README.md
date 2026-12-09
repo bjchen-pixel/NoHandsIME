@@ -3,7 +3,7 @@
 **繁體中文** · [English](README.en.md) · [简体中文](README.zh-CN.md) · [日本語](README.ja.md) · [한국어](README.ko.md)
 
 > [!IMPORTANT]
-> 👉 **第一次來、不會寫程式？從這裡開始 → [小白安裝指引（圖文說明書）](https://bjchen-pixel.github.io/NoHandsIME/)**
+> 👉 **第一次來、不會寫程式？從這裡開始 → [小白安裝指引（圖文說明書）](https://bjchen-pixel.github.io/NoHandsIME/manual/NoHandsIME-%E4%BD%BF%E7%94%A8%E8%AA%AA%E6%98%8E%E6%9B%B8.html)**
 >
 > 這一頁下面的程式碼不用看懂。打開說明書，把裡面準備好的文字複製貼給 AI 助理（例如 Claude、ChatGPT），它會一步步幫你裝好。也有 [PDF 版](docs/manual/NoHandsIME-使用說明書.pdf)。
 
@@ -74,7 +74,7 @@ macOS ✅ · Linux（GNOME / IBus）✅ · Windows 基礎可用 · 免費 Groq A
 
 ## 快速開始與文件導覽
 
-- **一般使用者安裝教學**：請直接閱讀 **[圖文使用說明書](https://bjchen-pixel.github.io/NoHandsIME/)**（[PDF 版](docs/manual/NoHandsIME-使用說明書.pdf)）（內附可直接複製貼給 AI 助理的安裝指令）。
+- **一般使用者安裝教學**：請直接閱讀 **[圖文使用說明書](https://bjchen-pixel.github.io/NoHandsIME/manual/NoHandsIME-%E4%BD%BF%E7%94%A8%E8%AA%AA%E6%98%8E%E6%9B%B8.html)**（[PDF 版](docs/manual/NoHandsIME-使用說明書.pdf)）（內附可直接複製貼給 AI 助理的安裝指令）。
 - **開發者與架構文件**：
   - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)：專案目錄、共用模組與三平台程式架構
   - [docs/PLATFORMS.md](docs/PLATFORMS.md)：Linux `IBus` 與 macOS `Input Method Kit` 系統輸入法送字設計對照

@@ -3,9 +3,9 @@
 [繁體中文](README.md) · [English](README.en.md) · [简体中文](README.zh-CN.md) · **日本語** · [한국어](README.ko.md)
 
 > [!IMPORTANT]
-> 👉 **はじめての方・プログラミングをしない方はここから → [かんたんインストールガイド（図解マニュアル）](https://bjchen-pixel.github.io/NoHandsIME/)**
+> 👉 **はじめての方・プログラミングをしない方はここから → [かんたんインストールガイド（図解マニュアル）](https://bjchen-pixel.github.io/NoHandsIME/manual/NoHandsIME-%E5%8F%96%E6%89%B1%E8%AA%AC%E6%98%8E%E6%9B%B8.html)**
 >
-> 下のコードを理解する必要はありません。マニュアルに用意された文章を AI アシスタント（Claude、ChatGPT など）に貼り付ければ、手順どおりにインストールしてくれます。マニュアルは繁体字中国語です（翻訳も AI アシスタントに頼めます）。[PDF 版](docs/manual/NoHandsIME-使用說明書.pdf)
+> 下のコードを理解する必要はありません。マニュアルに用意された文章を AI アシスタント（Claude、ChatGPT など）に貼り付ければ、手順どおりにインストールしてくれます。[PDF 版](docs/manual/NoHandsIME-取扱説明書.pdf)
 
 **IME を常用する人のための音声入力。話し終えたら、そのまま文字が入ります。**
 ホットキーを押して話す → AI が読みやすい文章に整える → OS の入力メソッド経由でカーソル位置に直接確定入力。
@@ -24,7 +24,7 @@ Chrome、VS Code、Electron アプリにも入力でき、クリップボード�
 macOS ✅ · Linux（GNOME / IBus）✅ · Windows 基本機能のみ · 無料の Groq API · 完全オフラインモードあり · GPL-3.0
 *Powered by OpenAI Whisper & Groq（非公式プロジェクト）*
 
-> **現在の対応言語について：** 文章の整形と出力は**台湾華語（繁体字中国語）向けに調整**されており、日本語で話しても現状は繁体字中国語向けの処理がかかります。日本語・韓国語・簡体字中国語への対応はロードマップにあります。以下で説明する「OS の入力メソッド経由で確定入力する仕組み」自体は言語に依存しないので、日本語への対応にご協力いただける方を歓迎します。
+> **現在の対応言語について：** 文章の整形と出力は**台湾華語（繁体字中国語）向けに調整**されており、日本語で話しても現状は繁体字中国語向けの処理がかかります。v1.3.0 からは「翻訳出力」で、中国語で話して英語・日本語・韓国語で入力できます。日本語での口述や簡体字中国語の出力はロードマップにあります。以下で説明する「OS の入力メソッド経由で確定入力する仕組み」自体は言語に依存しないので、日本語への対応にご協力いただける方を歓迎します。
 
 
 ---
@@ -76,7 +76,7 @@ macOS ✅ · Linux（GNOME / IBus）✅ · Windows 基本機能のみ · 無料�
 
 ## はじめ方とドキュメント
 
-- **一般ユーザー向けインストール手順**：**[図解ユーザーマニュアル](https://bjchen-pixel.github.io/NoHandsIME/)**（[PDF 版](docs/manual/NoHandsIME-使用說明書.pdf)）をご覧ください。AI アシスタントにそのまま貼り付けられるインストール手順付きです（繁体字中国語。手順の翻訳は AI アシスタントに頼めます）。
+- **一般ユーザー向けインストール手順**：**[図解ユーザーマニュアル](https://bjchen-pixel.github.io/NoHandsIME/manual/NoHandsIME-%E5%8F%96%E6%89%B1%E8%AA%AC%E6%98%8E%E6%9B%B8.html)**（[PDF 版](docs/manual/NoHandsIME-取扱説明書.pdf)）をご覧ください。AI アシスタントにそのまま貼り付けられるインストール手順付きです（英語・中国語・韓国語版もあります）。
 - **開発者・アーキテクチャ文書**（繁体字中国語）：
   - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)：ディレクトリ構成、共通モジュール、各プラットフォームの構造
   - [docs/PLATFORMS.md](docs/PLATFORMS.md)：Linux `IBus` と macOS `Input Method Kit` による入力方式の比較
