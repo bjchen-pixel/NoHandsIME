@@ -6,6 +6,7 @@ import cloud_polish
 import key_rejection
 import providers
 import text_processing
+import translation
 import vocabulary
 
 # key_rejected: provider ids whose key was refused (HTTP 401/403) during this call.
@@ -44,14 +45,15 @@ class GroqPolisher:
         self._key_provider = key_provider
         self._log = log
 
-    def polish(self, text, vocab):
+    def polish(self, text, vocab, translate=None):
         self.key_rejected = False
         key = self._key_provider()
         if not key:
             self.warning = "找不到 Groq 金鑰，已改用規則整理。"
             return None
         key_rejection.clear()
-        result = cloud_polish.groq_polish(text, key, vocab=vocab, log=self._log)
+        result = cloud_polish.groq_polish(text, key, vocab=vocab, log=self._log,
+                                          **({"translate": translate} if translate else {}))
         self.key_rejected = key_rejection.take()
         if result is None:
             self.warning = ("Groq 金鑰失效，已改用規則整理。" if self.key_rejected
@@ -87,7 +89,7 @@ class OpenAIChatPolisher:
         model = self._settings()[1]
         return "%s:%s" % (self.vendor, model) if model else self.vendor
 
-    def polish(self, text, vocab):
+    def polish(self, text, vocab, translate=None):
         self.key_rejected = False
         entry = self._entry
         if self._settings is not None:
@@ -103,7 +105,7 @@ class OpenAIChatPolisher:
             return None
         key_rejection.clear()
         result = cloud_polish.chat_polish(text, key, entry, vocab=vocab,
-                                          opener=self._opener, log=self._log)
+                                          opener=self._opener, log=self._log, translate=translate)
         self.key_rejected = key_rejection.take()
         if result is None:
             self.warning = ("%s 金鑰失效，已改用規則整理。" if self.key_rejected
@@ -124,7 +126,11 @@ class DeepSeekPolisher:
         self.key_rejected = False
         self._clean_fn = clean_fn
 
-    def polish(self, text, vocab):
+    def polish(self, text, vocab, translate=None):
+        if translate:
+            self.key_rejected = False
+            self.warning = "DeepSeek 舊式整理不支援翻譯。"
+            return None
         result, warning = self._clean_fn(text)
         self.warning = warning
         self.key_rejected = warning == text_processing.DEEPSEEK_REJECTED_WARNING
@@ -135,18 +141,20 @@ DEFAULT_POLISH_VENDOR = "groq"
 
 
 def build_polishers(vendor, *, builders, key_for, log=None, opener=None, custom_settings=None,
-                    local_model=None):
+                    local_model=None, translate=None):
     """Polisher list for the chosen vendor. `builders` maps vendor id -> zero-arg callable that
     returns the platform's own polisher (Groq, DeepSeek); any other table vendor speaking
     openai_chat gets a generic polisher whose key comes from key_for(vendor_id).
     The "custom" vendor takes its address from custom_settings() -> (base_url, model); without that hook
     it behaves as unset. A local vendor (Ollama, LM Studio) has its address in the table and takes only the
-    chosen model from local_model(vendor_id) -> model or None (unset without the hook). An unknown or non-polishing vendor falls back to the default (Groq)."""
+    chosen model from local_model(vendor_id) -> model or None (unset without the hook).
+    With `translate` set, deepseek skips its `builders` wrapper for the table's OpenAIChatPolisher. An unknown or non-polishing vendor falls back to the default (Groq)."""
     if not providers.is_valid_polish(vendor):
         vendor = DEFAULT_POLISH_VENDOR
-    if vendor in builders:
-        return [builders[vendor]()]
     entry = providers.provider(vendor)
+    # Translating, the legacy DeepSeek wrapper (own prompt, no translation) gives way to the table entry.
+    if vendor in builders and not (translation.parse(translate) and vendor == "deepseek"):
+        return [builders[vendor]()]
     if entry["polish_api"] != "openai_chat":
         return [builders[DEFAULT_POLISH_VENDOR]()]
     settings = None
@@ -158,23 +166,28 @@ def build_polishers(vendor, *, builders, key_for, log=None, opener=None, custom_
 
 
 def process(text, mode, *, polishers, normalize, vocab=None,
-            clean=text_processing.clean_filler_words, disabled_warning=None):
+            clean=text_processing.clean_filler_words, disabled_warning=None, translate=None):
     """`text` is already normalized by transcribe(); converting again would damage it
-    (OpenCC is not idempotent). Only polisher output, which may be simplified, is normalized."""
+    (OpenCC is not idempotent). Only polisher output, which may be simplified, is normalized.
+    `translate` (a code from translation.LANGUAGES) makes the polisher clean up and translate instead:
+    the result gets the translation check and is never normalized (OpenCC would damage Japanese kanji);
+    any failure sends the rule-cleaned Chinese with translation.FAILED_WARNING."""
+    translate = translation.parse(translate)
     if mode == "raw":
         return Result(text, None, "none")
     cleaned = clean(text)
     if mode == "clean":
         return Result(cleaned, None, "none")
-    if len(text.strip()) < 3:
+    if len(text.strip()) < (1 if translate else 3):
         return Result(text, None, "none")
     if disabled_warning:
-        return Result(cleaned, disabled_warning, "rules")
+        return Result(cleaned, translation.FAILED_WARNING if translate else disabled_warning, "rules")
     warning = None
     rejected = []
     for polisher in polishers:
         try:
-            result = polisher.polish(text, vocab)
+            result = (polisher.polish(text, vocab, translate=translate) if translate
+                      else polisher.polish(text, vocab))
         except Exception as error:
             _collect_rejected([polisher], rejected)
             raise _attach_rejected(error, rejected)
@@ -182,12 +195,15 @@ def process(text, mode, *, polishers, normalize, vocab=None,
         if result is None:
             warning = polisher.warning
             continue
-        problem = text_processing.deepseek_problem(text, result)
+        problem = (translation.problem(text, result, translate) if translate
+                   else text_processing.deepseek_problem(text, result))
         if problem:
             warning = problem
             continue
+        if translate:
+            return Result(result, None, polisher.name, tuple(rejected))
         return Result(normalize(result), None, polisher.name, tuple(rejected))
-    return Result(cleaned, warning, "rules", tuple(rejected))
+    return Result(cleaned, translation.FAILED_WARNING if translate else warning, "rules", tuple(rejected))
 
 
 class GroqTranscriber:

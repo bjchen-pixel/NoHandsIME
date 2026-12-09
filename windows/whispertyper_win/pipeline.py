@@ -15,6 +15,7 @@ import cloud_asr
 import cloud_polish
 import key_rejection
 import providers
+import translation
 from text_processing import (DEEPSEEK_MODEL, DEEPSEEK_REJECTED_WARNING, DEEPSEEK_PROMPT, DEEPSEEK_TIMEOUT,
                              clean_filler_words,
                              normalize_text)
@@ -149,9 +150,9 @@ class _GroqPolisher(shared_pipeline.GroqPolisher):
         super().__init__(key_provider, log=log)
         self._opener = opener
 
-    def polish(self, text, vocab):
+    def polish(self, text, vocab, translate=None):
         if self._opener is urllib.request.urlopen:
-            return super().polish(text, vocab)
+            return super().polish(text, vocab, translate=translate)
         key = self._key_provider()
         if not key:
             self.warning = '找不到 Groq 金鑰，已改用規則整理。'
@@ -159,7 +160,8 @@ class _GroqPolisher(shared_pipeline.GroqPolisher):
         self.key_rejected = False
         key_rejection.clear()
         result = cloud_polish.groq_polish(
-            text, key, vocab=vocab, opener=self._opener, log=self._log)
+            text, key, vocab=vocab, opener=self._opener, log=self._log,
+            **({'translate': translate} if translate else {}))
         self.key_rejected = key_rejection.take()
         if result is None:
             self.warning = ('Groq 金鑰失效，已改用規則整理。' if self.key_rejected
@@ -178,8 +180,9 @@ def _call_deepseek(transcript, key, opener):
 def process(transcript, mode, *, key_provider=lambda: None, deepseek_enabled=True,
             opener=urllib.request.urlopen, polish=None, groq_key_provider=None, key_for=None,
             vocab=None, already_normalized=None, info=None, log=None, custom_settings=None,
-            local_model=None):
-    """Return (text, warning).
+            local_model=None, translate=None):
+    """Return (text, warning). `translate` (en/ja/ko) cleans up and translates instead; `info` then
+    carries translate and translated.
 
     When called after pipeline.transcribe (with `polish` specified or
     `already_normalized=True`), `transcript` is already Traditional Chinese and is
@@ -190,6 +193,8 @@ def process(transcript, mode, *, key_provider=lambda: None, deepseek_enabled=Tru
         info = {}
     if not transcript:
         info['polish_engine'] = 'none'
+        info['translate'] = None
+        info['translated'] = False
         return '', None
     keep = getattr(vocab, 'keep_words', ())
     norm = (lambda sent: normalize_text(sent, extra_keep=keep)) if keep else normalize_text
@@ -217,13 +222,18 @@ def process(transcript, mode, *, key_provider=lambda: None, deepseek_enabled=Tru
         builders={'groq': lambda: _GroqPolisher(gkey, opener=opener, log=log),
                   'deepseek': lambda: shared_pipeline.DeepSeekPolisher(clean_fn)},
         key_for=key_for or (lambda vendor: None), log=log, opener=opener,
-        custom_settings=custom_settings, local_model=local_model)
+        custom_settings=custom_settings, local_model=local_model,
+        **({'translate': translate} if translate else {}))
 
     result = shared_pipeline.process(
         text, mode, polishers=polishers,
         normalize=norm, vocab=vocab, clean=clean_filler_words,
-        disabled_warning=None if deepseek_enabled else 'AI 潤飾已在設定中關閉，只做規則整理。')
+        disabled_warning=None if deepseek_enabled else 'AI 潤飾已在設定中關閉，只做規則整理。',
+        **({'translate': translate} if translate else {}))
     info['polish_engine'] = result.polish_engine
+    translate = translation.parse(translate)
+    info['translate'] = translate
+    info['translated'] = bool(translate) and mode == 'ai' and result.polish_engine not in ('rules', 'none')
     info['key_rejected'] = result.key_rejected
     return result.text, result.warning
 

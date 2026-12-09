@@ -34,6 +34,7 @@ Most open-source voice-typing tools were built for plain English keyboards: they
 1. **Press the hotkey once to talk, press it again to stop.**
 2. **Fast cloud recognition plus clean-up** (Groq Whisper `large-v3` and a Qwen clean-up pass; falls back to an offline local model when the network is down; custom vocabulary and homophone fixes).
 3. **The text is committed through the OS input-method framework** (Linux `IBus`, macOS `Input Method Kit`) right at the cursor, then the tool switches back to your usual input method within milliseconds. No clipboard pollution, and nothing is typed into password fields.
+4. **Translate output (v1.3.0):** pick English, Japanese or Korean under "翻譯輸出" (Translate output) in the menu, speak Mandarin, and the translation appears at the cursor (if translation fails, the Mandarin text is sent and you get a notice).
 
 ---
 
@@ -51,7 +52,7 @@ The per-platform READMEs are in Traditional Chinese for now.
 
 ### Where it is heading (join in)
 - **🌏 Better CJK and Asian language support:** punctuation habits, terminology and IME-switching compatibility for Traditional and Simplified Chinese, Japanese, Korean and more.
-- **🔄 Speak one language, type another:** reuse the "recognize → LLM → commit through the IME" pipeline for live dictation translation (for example, speak Mandarin and get natural English or Japanese at the cursor).
+- **🔄 Speak one language, type another:** ✅ **shipped in v1.3.0** (Mandarin → English / Japanese / Korean, on all three platforms). Next: more languages, and how terms from your custom vocabulary should be translated.
 - **📦 One-step install:** prebuilt releases and a first-run setup guide on all three platforms.
 
 > **About the name:** the project was called WhisperTyper and was renamed NoHandsIME in December 2026. Internal names (the Mac app and input method `WhisperTyper` / `WhisperTyperIM`, the config folder `~/.config/whispertyper`, the Linux service `voicetyper`) stay unchanged for now so existing installs keep working; a later release will unify them.

@@ -30,6 +30,7 @@ import cloud_polish  # repo-root shared (custom service 「測試」)
 import key_rejection  # repo-root shared (401/403 notice helper)
 import providers  # repo-root shared (vendor table, key format check and verification)
 import speech_gate  # repo-root shared silence gate
+import translation  # repo-root shared (translate output)
 from text_processing import filter_asr_result  # repo-root shared rules
 
 HOTWORDS = os.environ.get(
@@ -481,6 +482,7 @@ class App:
                 return
             mode = config.get_mode()
             polish_setting = config.get_polish()
+            translate = config.get_translate()  # once per sentence: a changed setting applies to the next one
             polish_info = {}
             stage = "polish"
             t = time.time()
@@ -496,7 +498,8 @@ class App:
                 vocab=asr.vocab,
                 already_normalized=True,
                 info=polish_info,
-                log=log.info)
+                log=log.info,
+                **({"translate": translate} if translate else {}))
             polish_elapsed = time.time() - t
             log.info("%s", pipeline.format_polish_log(
                 mode, text, polish_elapsed, polish_info.get("polish_engine", "none"), warning))
@@ -540,7 +543,9 @@ class App:
                 reason += "（剪貼簿也寫入失敗，請在視窗內手動複製）"
             self.ui.call(self.ui.show_result, text, reason, warning)
         elif warning and self._should_warn(warning):
-            self.notify("已貼上（規則整理）", warning)
+            title = ("已貼上中文（翻譯失敗）" if translation.FAILED_WARNING in warning
+                     else "已貼上（規則整理）")
+            self.notify(title, warning)
 
     # Setup states (no key / DeepSeek off) would repeat on every utterance:
     # tell the user once per run. Transient failures (timeout, odd result) always show.
@@ -579,12 +584,15 @@ class App:
         draw.rounded_rectangle((24, 12, 40, 38), radius=8, fill="white")
         draw.arc((16, 22, 48, 46), start=0, end=180, fill="white", width=4)
         draw.line((32, 46, 32, 54), fill="white", width=4)
+        if config.get_translate():  # translate mode: a green corner dot (the tooltip names the language)
+            draw.ellipse((40, 40, 63, 63), fill="#2e7d32", outline="white", width=3)
         return image
 
     def _refresh_tray(self):
         if self.tray is not None:
             try:
                 self.tray.icon = self._icon_image()
+                self.tray.title = self._tray_title()
                 self.tray.update_menu()
             except Exception:
                 log.exception("tray refresh failed")
@@ -602,12 +610,25 @@ class App:
             return item(mode_label(mode), lambda _i, _m: self._set_mode(mode),
                         checked=lambda _i: config.get_mode() == mode, radio=True)
 
-        return pystray.Icon("WhisperTyper", self._icon_image(), "WhisperTyper · 右 Alt 開始／結束", menu(
+        def translate_item(value, label):
+            return item(label, lambda _i, _m: self._set_translate(value),
+                        checked=lambda _i: (config.get_translate() or "off") == value, radio=True)
+
+        def translate_usable(_i=None):
+            # Translation rides on AI polishing: only in AI mode with cloud polishing allowed.
+            return config.get_mode() == "ai" and config.deepseek_enabled()
+
+        translate_menu = menu(translate_item("off", "關閉"), *[
+            translate_item(code, "翻成" + name) for code, name, _native in translation.LANGUAGES])
+
+        return pystray.Icon("WhisperTyper", self._icon_image(), self._tray_title(), menu(
             item("右 Alt：開始／結束錄音　Esc：取消", None, enabled=False),
             item(lambda _i: "辨識引擎：" + pipeline.describe_active_asr(
                 config.get_asr(), bool(config.get_groq_key()), self.engine), None, enabled=False),
             menu.SEPARATOR,
             mode_item("raw"), mode_item("clean"), mode_item("ai"),
+            item(lambda _i: config.translate_menu_label(config.get_translate() or "off") if translate_usable()
+                 else "翻譯輸出（需選 AI 整理並允許雲端 AI 潤飾）", translate_menu, enabled=translate_usable),
             menu.SEPARATOR,
             item("允許雲端 AI 潤飾", lambda _i, _m: self._toggle_deepseek(),
                  checked=lambda _i: config.deepseek_enabled()),
@@ -625,6 +646,16 @@ class App:
     def _set_mode(self, mode):
         config.set_mode(mode)
         self._refresh_tray()
+
+    def _set_translate(self, value):
+        config.set_translate(value)
+        self._refresh_tray()
+
+    @staticmethod
+    def _tray_title():
+        """Tooltip; names the output language while translating so it is never left on unnoticed."""
+        badge = config.translate_badge(config.get_translate() or "off")
+        return "WhisperTyper · 右 Alt 開始／結束" + (" · 翻譯 " + badge if badge else "")
 
     def _set_asr(self, engine):
         config.set_asr(engine)

@@ -214,6 +214,12 @@ def polish_engine_setting():
     return _choice("polish", providers.polish_vendors(), "groq")
 
 
+def translate_setting():
+    """config 的 translate=en|ja|ko|off → 語言碼或 None（沒寫、off、不認得都是 None）。"""
+    import translation  # lazy, same reason as providers
+    return translation.parse(read_config().get("translate"))
+
+
 def custom_settings():
     """(base_url, model) of the custom OpenAI-compatible polish service from config keys custom_url and
     custom_model; each is None when missing or invalid (a hand-edited bad value never reaches the network)."""

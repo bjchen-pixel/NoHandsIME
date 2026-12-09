@@ -22,9 +22,11 @@ import pipeline
 import providers
 import recording_archive
 import text_processing
+import translation
 import vocabulary as vocab_module
 from text_processing import (clean_filler_words, filter_asr_result, normalize_text, deepseek_clean,
-                             get_groq_key, asr_engine_setting, polish_engine_setting, deepseek_enabled)
+                             get_groq_key, asr_engine_setting, polish_engine_setting, deepseek_enabled,
+                             translate_setting)
 from voice_activity import SileroSpeechDetector
 
 MODEL_NAME = "mlx-community/whisper-large-v3-turbo"
@@ -276,8 +278,9 @@ class WhisperEngine:
             options["language"] = language
         return options
 
-    def polishers(self):
-        """(polishers, disabled_warning) for ai mode; each name is looked up at call time."""
+    def polishers(self, translate=None):
+        """(polishers, disabled_warning) for ai mode; each name is looked up at call time.
+        `translate` (a language code) makes DeepSeek use the table entry, see pipeline.build_polishers."""
         if not deepseek_enabled():
             return [], "AI 潤飾已在設定中關閉，只做規則整理。"
         builders = {
@@ -288,7 +291,8 @@ class WhisperEngine:
             polish_engine_setting(), builders=builders, log=logger.info,
             key_for=lambda vendor: text_processing.get_provider_key(vendor),
             custom_settings=lambda: text_processing.custom_settings(),
-            local_model=lambda vendor: text_processing.local_model(vendor)), None
+            local_model=lambda vendor: text_processing.local_model(vendor),
+            **({"translate": translate} if translate else {})), None
 
     def warmup(self):
         try:
@@ -334,7 +338,8 @@ class WhisperEngine:
                     raise ValueError("請使用 16／44.1／48 kHz、16／24／32-bit PCM WAV 錄音。")
                 body = source.readframes(frames)
             duration = frames / rate
-            result = {"text": "", "raw_text": "", "mode": mode or self.mode, "duration": round(duration, 2), "latency": 0, "request_id": request_id, "refinement_warning": None, "polish_engine": "none", "key_rejected": []}
+            result = {"text": "", "raw_text": "", "mode": mode or self.mode, "duration": round(duration, 2), "latency": 0, "request_id": request_id, "refinement_warning": None, "polish_engine": "none", "key_rejected": [],
+                      "translate": None, "translated": False}
             if duration < 0.25 or not body:
                 return result
             if len(body) != frames * channels * width:
@@ -400,9 +405,15 @@ class WhisperEngine:
             if not raw_text:
                 result["latency"] = round(time.monotonic() - started, 3)
                 return result
-            polishers, disabled_warning = self.polishers() if result["mode"] == "ai" else ([], None)
+            translate = translate_setting()  # read once per sentence: a changed setting applies to the next one
+            result["translate"] = translate
+            polishers, disabled_warning = (self.polishers(translate) if translate else self.polishers()) \
+                if result["mode"] == "ai" else ([], None)
             processed = pipeline.process(raw_text, result["mode"], polishers=polishers, normalize=norm,
-                                         vocab=vocab, clean=clean_filler_words, disabled_warning=disabled_warning)
+                                         vocab=vocab, clean=clean_filler_words, disabled_warning=disabled_warning,
+                                         translate=translate)
+            result["translated"] = bool(translate) and result["mode"] == "ai" and processed.polish_engine not in (
+                "rules", "none")
             result["text"], result["refinement_warning"] = processed.text, processed.warning
             result["polish_engine"] = processed.polish_engine
             for vendor in processed.key_rejected:
@@ -449,7 +460,7 @@ class RequestHandler(BaseHTTPRequestHandler):
             return self._send_json(local_models_state(vendor))
         if self.path != "/health":
             return self._send_json({"error": "Not Found"}, 404)
-        self._send_json({"status": "ready" if engine.warmed else "error" if engine.warmup_error else "warming", "error": engine.warmup_error, "model": engine.model_name, "mode": engine.mode, "port": PORT, "api_version": API_VERSION, "asr": asr_engine_setting(), "polish": polish_engine_setting(), "keys": key_status(), "polish_vendors": providers.polish_options(), "key_vendors": providers.key_options(), "key_details": providers.key_details(), "custom": {"configured": all(text_processing.custom_settings())}, **local_vendor_health()})
+        self._send_json({"status": "ready" if engine.warmed else "error" if engine.warmup_error else "warming", "error": engine.warmup_error, "model": engine.model_name, "mode": engine.mode, "port": PORT, "api_version": API_VERSION, "asr": asr_engine_setting(), "polish": polish_engine_setting(), "keys": key_status(), "polish_vendors": providers.polish_options(), "key_vendors": providers.key_options(), "key_details": providers.key_details(), "custom": {"configured": all(text_processing.custom_settings())}, "translate": text_processing.translate_setting() or "off", "translate_languages": [{"id": code, "label": label} for code, label, _ in translation.LANGUAGES], **local_vendor_health()})
 
     def _key_endpoint(self, data):
         """Key endpoints: an unexpected error gets a fixed message; only its type name is logged
@@ -572,6 +583,14 @@ class RequestHandler(BaseHTTPRequestHandler):
                     raise ValueError("辨識引擎只能是 groq 或 local。")
                 write_config_value("asr", asr)
                 return self._send_json({"success": True, "asr": asr})
+            if self.path == "/translate":
+                translate = data.get("translate")
+                if not isinstance(translate, str) or translate not in ("off",) + tuple(
+                        code for code, _, _ in translation.LANGUAGES):
+                    raise ValueError("輸出語言只能是 off 或 %s。" % " 或 ".join(
+                        code for code, _, _ in translation.LANGUAGES))
+                write_config_value("translate", translate)
+                return self._send_json({"success": True, "translate": translate})
             if self.path == "/polish":
                 polish = data.get("polish")
                 if not providers.is_valid_polish(polish):
@@ -615,6 +634,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                     "final_text": result["text"], "mode": result["mode"],
                     "polish_engine": result.get("polish_engine"), "duration": result.get("duration"),
                     "latency": result.get("latency"), "refinement_warning": result.get("refinement_warning"),
+                    "translate": result.get("translate"), "translated": result.get("translated", False),
                 }, log=logger.info)
         except Cancelled:
             self._send_json({"success": False, "cancelled": True, "error": "本次輸入已取消。"}, 409)

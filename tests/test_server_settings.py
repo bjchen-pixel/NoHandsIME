@@ -28,6 +28,7 @@ class SettingsServerBase(unittest.TestCase):
         self.config_path = Path(self.temp.name) / 'sub' / 'config'
         self.key_path = Path(self.temp.name) / 'groq.key'
         self.patches = [patch.object(text_processing, 'CONFIG_PATH', str(self.config_path)),
+                        patch.object(text_processing, 'KEY_DIR', self.temp.name),
                         patch.object(text_processing, 'GROQ_KEY_FILE', str(self.key_path))]
         for p in self.patches:
             p.start()

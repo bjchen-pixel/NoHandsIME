@@ -5,6 +5,8 @@ import urllib.error
 
 import cloud_polish
 import key_rejection
+import text_processing
+import translation
 
 from test_openai_chat import Recorder
 
@@ -64,3 +66,48 @@ class ChatPolishTests(unittest.TestCase):
             raise urllib.error.HTTPError(request.full_url, 500, "no", {}, io.BytesIO())
         polish(key="SECRETKEY", opener=opener, log=lines.append)
         self.assertEqual(lines, ["fake polish failed: HTTP 500"])
+
+
+class TranslatingChatPolishTests(unittest.TestCase):
+    ORIGINAL = "我們明天下午四點在會議室開會，請大家準時到。"
+    ENGLISH = "We meet in the conference room tomorrow at 4 p.m.; please be on time."
+
+    def translate(self, opener, lang="en", key="k", log=None, vocab=None):
+        return cloud_polish.chat_polish(self.ORIGINAL, key, ENTRY, vocab=vocab, opener=opener,
+                                        log=log, translate=lang)
+
+    def test_sends_the_translation_prompt(self):
+        rec = Recorder(self.ENGLISH)
+        self.assertEqual(self.translate(rec, vocab=None), self.ENGLISH)
+        body = json.loads(rec.request.data.decode())
+        self.assertEqual(body["messages"][0]["content"], translation.build_prompt("en", None))
+
+    def test_english_result_is_not_blocked_by_the_chinese_length_check(self):
+        self.assertIsNotNone(text_processing.deepseek_problem(self.ORIGINAL, self.ENGLISH + " Thank you very much."))
+        self.assertEqual(self.translate(Recorder(self.ENGLISH + " Thank you very much.")),
+                         self.ENGLISH + " Thank you very much.")
+
+    def test_untranslated_reply_is_rejected_by_the_translation_check(self):
+        self.assertIsNone(self.translate(Recorder(self.ORIGINAL)))
+
+    def test_think_block_is_still_stripped(self):
+        self.assertEqual(self.translate(Recorder("<think>x</think>" + self.ENGLISH)), self.ENGLISH)
+
+    def test_401_still_notes_rejection(self):
+        def opener(request, timeout=None):
+            raise urllib.error.HTTPError(request.full_url, 401, "no", {}, io.BytesIO())
+        key_rejection.clear()
+        self.assertIsNone(self.translate(opener))
+        self.assertTrue(key_rejection.take())
+
+    def test_log_never_holds_the_key(self):
+        lines = []
+        self.translate(Recorder(self.ORIGINAL), key="SECRETKEY", log=lines.append)
+        self.assertTrue(lines)
+        self.assertNotIn("SECRETKEY", " ".join(lines))
+
+    def test_without_translate_the_old_prompt_and_check_apply(self):
+        rec = Recorder("今天開會。")
+        self.assertEqual(polish(opener=rec), "今天開會。")
+        self.assertEqual(json.loads(rec.request.data.decode())["messages"][0]["content"],
+                         cloud_polish.build_system_prompt(None))

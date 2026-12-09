@@ -17,6 +17,7 @@ ROOT = Path(__file__).resolve().parent
 sys.path.append(str(ROOT.parent))  # repo checkout: shared modules live one level up
 import cloud_asr  # noqa: E402  (installed next to this file by install-ui.sh)
 import providers  # noqa: E402
+import translation  # noqa: E402
 
 CONFIG_DIR = Path.home() / ".config/voicetyper"
 VOCAB_PATH = CONFIG_DIR / "vocabulary.txt"
@@ -81,6 +82,16 @@ def _polish_label(vendor):
 def polish_mode_label(vendor):
     """Menu text of the AI polish mode: names the vendor from the table (Groq Qwen if unknown)."""
     return "AI 整理（%s）" % _polish_label(vendor)
+
+
+def translate_menu_label(setting):
+    """Menu text of the translate switch from status-json's "translate" (en/ja/ko/off)."""
+    return translation.menu_label(setting)
+
+
+def translate_badge(setting):
+    """EN/JA/KO beside the tray status text; empty when translation is off."""
+    return translation.badge(setting)
 
 
 def polish_toggle_label(vendor):
@@ -615,6 +626,14 @@ class Tray:
             item.connect("toggled", self.mode_changed, mode)
             self.mode_items[mode] = item
             self.menu.append(item)
+        # 「翻譯輸出」：the backend owns translate= (config); rows are rebuilt from status-json.
+        self.translate = Gtk.MenuItem(label=translate_menu_label("off"))
+        self.translate_menu = Gtk.Menu()
+        self.translate.set_submenu(self.translate_menu)
+        self.translate_items = {}
+        self.menu.append(self.translate)
+        self.build_translate_rows([{"id": "en", "label": "英文"}, {"id": "ja", "label": "日文"},
+                                   {"id": "ko", "label": "韓文"}])
         self.separator()
         self.ai = Gtk.CheckMenuItem(label="允許 AI 潤飾（Groq）")
         self.ai.connect("toggled", lambda *_: None if self.syncing else self.command("ai"))
@@ -633,6 +652,25 @@ class Tray:
         self.indicator.set_menu(self.menu)
         GLib.timeout_add(500, self.poll)
         self.poll()
+
+    def build_translate_rows(self, languages):
+        for row in self.translate_menu.get_children():
+            self.translate_menu.remove(row)
+        self.translate_items = {}
+        group = None
+        for value, label in [("off", "關閉")] + [(lang["id"], "翻成" + lang["label"]) for lang in languages]:
+            row = Gtk.RadioMenuItem.new_with_label_from_widget(group, label)
+            if group is None:
+                group = row
+            row.connect("toggled", self.translate_changed, value)
+            self.translate_items[value] = row
+            self.translate_menu.append(row)
+        self.translate_menu.show_all()
+
+    def translate_changed(self, item, value):
+        if self.syncing or not item.get_active():
+            return
+        self.command("translate " + value)
 
     def item(self, label, callback=None, sensitive=True):
         item = Gtk.MenuItem(label=label)
@@ -708,7 +746,9 @@ class Tray:
         self.apply("engine", "辨識引擎：" + data.get("engine", "small · CPU int8"), self.engine.set_label)
         self.apply("last", "上一句：" + self.describe_last(data.get("last")), self.last.set_label)
         self.apply("icon", (state, label), self.set_icon)
-        self.apply("indicator_label", label, lambda v: self.indicator.set_label(v, "錄音中"))
+        badge = translate_badge(data.get("translate"))
+        self.apply("indicator_label", label + (" · " + badge if badge else ""),
+                   lambda v: self.indicator.set_label(v, "錄音中 · EN"))
         self.apply("toggle_label", "結束錄音並辨識" if state == "recording" else "開始錄音", self.toggle.set_label)
         self.apply("toggle_sensitive", state in {"idle", "recording"}, self.toggle.set_sensitive)
         self.apply("cancel_sensitive", state == "recording", self.cancel.set_sensitive)
@@ -717,6 +757,8 @@ class Tray:
         self.sync_toggle(self.ai, data.get("deepseek", False))
         self.apply("ai_label", polish_toggle_label(data.get("polish")), self.ai.set_label)
         self.apply("ai_mode_label", polish_mode_label(data.get("polish")), self.mode_items["ai"].set_label)
+        if "translate" in self.__dict__:
+            self.refresh_translate(data)
         verified = self.__dict__.setdefault("key_verified", {})
         for vendor in data.get("rejected") or ():
             verified[vendor] = False
@@ -725,6 +767,20 @@ class Tray:
             window.update(data, verified)
         self.syncing = False
         return False
+
+    def refresh_translate(self, data):
+        """The 「翻譯輸出」 submenu: usable only in AI mode with AI polishing allowed (translation rides on it)."""
+        languages = data.get("translate_languages")
+        if languages:
+            self.apply("translate_languages", tuple((lang.get("id"), lang.get("label")) for lang in languages),
+                       lambda _: self.build_translate_rows(languages))
+        setting = data.get("translate") or "off"
+        usable = data.get("mode") == "ai" and bool(data.get("deepseek"))
+        self.apply("translate_label", translate_menu_label(setting) if usable
+                   else "翻譯輸出（需選 AI 整理並允許 AI 潤飾）", self.translate.set_label)
+        self.apply("translate_sensitive", usable, self.translate.set_sensitive)
+        if setting in self.translate_items:
+            self.sync_toggle(self.translate_items[setting], True)
 
     @staticmethod
     def describe_last(last):
@@ -739,8 +795,9 @@ class Tray:
                 polish = label + "：" + polish[len(vendor) + 1:] if ":" in polish else label
                 engines = dict(engines, **{polish: polish})
                 break
-        return "%.1f 秒（辨識 %s · 潤飾 %s）" % (
-            last.get("total", 0.0), engines.get(asr, asr or "?"), engines.get(polish, polish or "?"))
+        translated = "" if "translated" not in last else (" · 已翻譯" if last["translated"] else " · 翻譯失敗")
+        return "%.1f 秒（辨識 %s · 潤飾 %s%s）" % (
+            last.get("total", 0.0), engines.get(asr, asr or "?"), engines.get(polish, polish or "?"), translated)
 
     def show_providers(self, *_):
         if self.providers_window is None:

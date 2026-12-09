@@ -77,6 +77,31 @@ def get_asr():
     return value if value in ASR_ENGINES else 'groq'
 
 
+def get_translate():
+    """Language code from translate=en|ja|ko|off, or None (missing, off or unknown)."""
+    import translation  # repo root, on sys.path once whispertyper_win is imported
+    return translation.parse(read_config().get('translate'))
+
+
+def set_translate(value):
+    import translation
+    if value != 'off' and value not in [code for code, _, _ in translation.LANGUAGES]:
+        raise ValueError('translate must be one of: off, %s' % ', '.join(c for c, _, _ in translation.LANGUAGES))
+    _write_value('translate', value)
+
+
+def translate_menu_label(setting):
+    """Menu text of the translate switch: 「翻譯輸出：翻成英文」 or 「翻譯輸出：關閉」."""
+    import translation
+    return translation.menu_label(setting)
+
+
+def translate_badge(setting):
+    """EN/JA/KO for the tray tooltip; empty when translation is off."""
+    import translation
+    return translation.badge(setting)
+
+
 def polish_engines():
     """Ids of the vendors that can polish, from the PROVIDERS table."""
     import providers  # repo root, on sys.path once whispertyper_win is imported

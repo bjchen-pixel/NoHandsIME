@@ -276,6 +276,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     let polishURL = URL(string: "http://127.0.0.1:50123/polish")!
     let deepseekKeyURL = URL(string: "http://127.0.0.1:50123/deepseek_key")!
     let deepseekKeyCheckURL = URL(string: "http://127.0.0.1:50123/deepseek_key/check")!
+    let translateURL = URL(string: "http://127.0.0.1:50123/translate")!
+    /// translate= from /health: "off" or a language id; the server owns the value (config file).
+    var translateSetting = "off"
+    var translateLanguages: [(id: String, label: String)] = [("en", "英文"), ("ja", "日文"), ("ko", "韓文")]
+    var translateMenuItem: NSMenuItem!
     var asrSetting: String?
     var polishSetting: String?
     /// Vendor rows for the providers window, from /health (Groq + DeepSeek until a newer server says otherwise).
@@ -366,7 +371,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
     
     // MARK: - Status Bar Setup
+    private var lastStatusIcon = "🎙️"
     private func applyStatusIcon(_ icon: String) {
+        lastStatusIcon = icon
         guard let button = statusItem?.button else { return }
         let symbolName: String
         let accessibilityLabel: String
@@ -390,7 +397,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         if let image = NSImage(systemSymbolName: symbolName, accessibilityDescription: accessibilityLabel) {
             image.isTemplate = true
             button.image = image
-            button.title = ""
+            button.imagePosition = .imageLeading
+            // Translate mode shows its language next to the mic, so it is never left on unnoticed.
+            button.title = translateSetting == "off" ? "" : " " + translateSetting.uppercased()
         } else {
             button.image = nil
             button.title = icon
@@ -449,6 +458,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         rawModeItem = NSMenuItem(title: "原文（不整理）", action: #selector(setRawMode), keyEquivalent: "3")
         rawModeItem.state = currentMode == "raw" ? .on : .off
         menu.addItem(rawModeItem)
+        translateMenuItem = NSMenuItem(title: "翻譯輸出", action: nil, keyEquivalent: "")
+        translateMenuItem.submenu = NSMenu()
+        menu.addItem(translateMenuItem)
+        refreshTranslateUI()
 
         // Settings.
         menu.addItem(NSMenuItem.separator())
@@ -504,6 +517,42 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         engineInfoItem?.title = asr == "groq" ? "辨識引擎：Groq（雲端），失敗時退回\(local)" : "辨識引擎：\(local)"
         aiModeItem?.title = "AI 整理（\(providerOptions.polish.label(for: polishSetting))）"
         providersWindow?.update(asr: asr, polish: polishSetting ?? "groq", keys: keyInfo, custom: customState, locals: localStates)
+    }
+
+    /// The 「翻譯輸出」 submenu: 關閉 + one row per language, checkmark on the saved value.
+    /// Translation rides on AI polishing, so outside 「AI 整理」 the menu is greyed and says why.
+    func refreshTranslateUI() {
+        guard let item = translateMenuItem, let submenu = item.submenu else { return }
+        let label = translateLanguages.first { $0.id == translateSetting }?.label
+        let usable = currentMode == "ai"
+        item.title = usable ? "翻譯輸出：" + (label.map { "翻成\($0)" } ?? "關閉")
+            : "翻譯輸出（需選「AI 整理」）"
+        item.isEnabled = usable
+        submenu.removeAllItems()
+        for (id, title) in [("off", "關閉")] + translateLanguages.map({ ($0.id, "翻成" + $0.label) }) {
+            let row = NSMenuItem(title: title, action: #selector(selectTranslate(_:)), keyEquivalent: "")
+            row.representedObject = id
+            row.target = self
+            row.state = id == translateSetting ? .on : .off
+            submenu.addItem(row)
+        }
+        applyStatusIcon(lastStatusIcon)
+    }
+
+    @objc func selectTranslate(_ sender: NSMenuItem) {
+        guard let id = sender.representedObject as? String else { return }
+        postJSON(translateURL, ["translate": id]) { [weak self] status, json in
+            guard let self = self else { return }
+            if status == 200, let applied = json?["translate"] as? String {
+                self.translateSetting = applied
+                appLog("translate setting changed: \(applied)")
+                let label = self.translateLanguages.first { $0.id == applied }?.label
+                self.showHUD(label.map { "下一句起：翻成\($0)" } ?? "翻譯輸出：關閉", autoHideAfter: 1.5)
+            } else {
+                self.showHUD("⚠️ " + (json?["error"] as? String ?? "切換失敗，辨識引擎未回應"), autoHideAfter: 2.5)
+            }
+            self.refreshTranslateUI()
+        }
     }
 
     func postJSON(_ url: URL, _ body: [String: String], timeout: TimeInterval = 15,
@@ -837,6 +886,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         cleanModeItem.state = (mode == "clean") ? .on : .off
         aiModeItem.state = (mode == "ai") ? .on : .off
         rawModeItem.state = (mode == "raw") ? .on : .off
+        refreshTranslateUI()
         
         var req = URLRequest(url: modeURL)
         req.httpMethod = "POST"
@@ -937,6 +987,15 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 self?.backendError = json["error"] as? String
                 self?.asrSetting = json["asr"] as? String
                 self?.polishSetting = json["polish"] as? String
+                if let translate = json["translate"] as? String { self?.translateSetting = translate }
+                if let rows = json["translate_languages"] as? [[String: Any]] {
+                    let parsed = rows.compactMap { row -> (id: String, label: String)? in
+                        guard let id = row["id"] as? String, let label = row["label"] as? String else { return nil }
+                        return (id, label)
+                    }
+                    if !parsed.isEmpty { self?.translateLanguages = parsed }
+                }
+                self?.refreshTranslateUI()
                 self?.providerOptions = ProviderOptions.parse(health: json)
                 if let configured = (json["custom"] as? [String: Any])?["configured"] as? Bool,
                    configured != self?.customState.configured {
@@ -1413,16 +1472,26 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 let asrLabel = asrEngine.hasPrefix("groq") ? "Groq" : (asrEngine == "local(fallback)" ? "本機（\(fallbackReason)）" : (asrEngine == "local" ? "本機" : ""))
                 let polishEngine = json["polish_engine"] as? String ?? "none"
                 let polishLabel = CustomPolish.engineLabel(polishEngine) ?? (polishEngine.hasPrefix("groq") ? "Groq Qwen" : (polishEngine == "deepseek" ? "DeepSeek" : (polishEngine == "rules" ? "規則" : "")))
+                let translateRequested = json["translate"] as? String
+                let translated = json["translated"] as? Bool ?? false
+                let translateLabel = translateRequested.flatMap { id in self.translateLanguages.first { $0.id == id }?.label }
+                let translateFailed = translateRequested != nil && !translated && requestedMode == "ai"
                 let engines = (asrLabel.isEmpty ? "" : "辨識 \(asrLabel) · ") + (polishLabel.isEmpty ? "" : "整理 \(polishLabel) · ")
+                    + (translated ? "翻成\(translateLabel ?? translateRequested ?? "") · " : "")
                 self.latestDetail = engines + String(format: "%.2f 秒。", latency) + (warning ?? "原文與結果均已保留。")
                 self.lastSentenceItem?.title = String(format: "上一句：%.1f 秒", latency)
-                    + "（辨識 \(asrLabel.isEmpty ? "—" : asrLabel) · 潤飾 \(polishLabel.isEmpty ? "不整理" : polishLabel)）"
+                    + "（辨識 \(asrLabel.isEmpty ? "—" : asrLabel) · 潤飾 \(polishLabel.isEmpty ? "不整理" : polishLabel)"
+                    + (translated ? " · 翻成\(translateLabel ?? "")" : (translateFailed ? " · 翻譯失敗" : "")) + "）"
                 appLog("Engines: asr=\(asrEngine) polish=\(polishEngine) latency=\(latency)")
                 appLog("Transcription accepted: request=\(id) mode=\(requestedMode) autoPaste=\(self.autoPaste)")
                 if self.autoPaste {
                     self.deliver(text, requestID: id)
                 } else {
                     self.showDeliveryFallback(text, requestID: id, reason: "自動輸入已關閉")
+                }
+                if translateFailed {  // after delivery: the HUD never takes focus from the target field
+                    appLog("Translation failed; delivered Chinese: request=\(id)")
+                    self.showHUD("⚠️ 翻譯失敗，已送出中文", autoHideAfter: 3)
                 }
                 self.noticeKeyRejected(rejected, asrEngine: asrEngine, polishEngine: polishEngine)
             }

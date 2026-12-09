@@ -7,6 +7,7 @@ import urllib.request
 import cloud_asr
 import key_rejection
 import providers
+import translation
 from text_processing import deepseek_problem
 
 
@@ -64,12 +65,13 @@ def _note(log, message):
         log(message)
 
 
-def _attempt(text, key, entry, vocab, model, timeout, opener):
+def _attempt(text, key, entry, vocab, model, timeout, opener, translate=None):
     """One polish request. Returns (result, None) or (None, (kind, log_detail, http_code)); never raises.
     kind: rejected (401/403), http, timeout, unreachable, format, unsafe. log_detail never holds the key."""
     try:
         result = openai_chat(entry["base_url"], key, model or entry["polish_model"],
-                             build_system_prompt(vocab), text,
+                             translation.build_prompt(translate, vocab) if translate
+                             else build_system_prompt(vocab), text,
                              extra=entry["polish_extra"], headers={"User-Agent": "WhisperTyper"},
                              timeout=timeout, opener=opener)
         result = _THINK.sub("", result, count=1).strip()
@@ -78,7 +80,7 @@ def _attempt(text, key, entry, vocab, model, timeout, opener):
         return None, (kind, "failed: HTTP %s" % error.code, error.code)
     except Exception as error:
         return None, (_kind_of(error), "failed: %s" % type(error).__name__, None)
-    if deepseek_problem(text, result):
+    if (translation.problem(text, result, translate) if translate else deepseek_problem(text, result)):
         return None, ("unsafe", "rejected by safety check", None)
     return result, None
 
@@ -91,10 +93,12 @@ def _kind_of(error):
     return "unreachable"
 
 
-def chat_polish(text, key, entry, vocab=None, model=None, timeout=None, opener=None, log=None):
+def chat_polish(text, key, entry, vocab=None, model=None, timeout=None, opener=None, log=None,
+                translate=None):
     """Polish through the OpenAI-compatible endpoint a provider-table entry describes.
     The timeout defaults to the entry's "polish_timeout" (a local vendor may be loading its model), else 6 s.
-    Return the polished text, or None on any failure (never raises, never logs the key)."""
+    `translate` (a code from translation.LANGUAGES) cleans up and translates instead, with the
+    translation prompt and check. Return the polished text, or None on any failure (never raises, never logs the key)."""
     opener = opener or urllib.request.urlopen
     name = entry["id"]
     if timeout is None:
@@ -102,7 +106,7 @@ def chat_polish(text, key, entry, vocab=None, model=None, timeout=None, opener=N
     if entry.get("needs_key", True) and (not key or not key.strip()):
         _note(log, "%s polish skipped: no key" % name)
         return None
-    result, failure = _attempt(text, key, entry, vocab, model, timeout, opener)
+    result, failure = _attempt(text, key, entry, vocab, model, timeout, opener, translate)
     if failure:
         if failure[0] == "rejected":
             key_rejection.note()
@@ -111,10 +115,10 @@ def chat_polish(text, key, entry, vocab=None, model=None, timeout=None, opener=N
 
 
 def groq_polish(text, key, vocab=None, model=POLISH_MODEL, timeout=6,
-                opener=urllib.request.urlopen, log=None):
+                opener=urllib.request.urlopen, log=None, translate=None):
     """Return the polished text, or None on any failure (never raises, never logs the key)."""
     return chat_polish(text, key, providers.provider("groq"), vocab=vocab, model=model,
-                       timeout=timeout, opener=opener, log=log)
+                       timeout=timeout, opener=opener, log=log, translate=translate)
 
 
 TEST_SENTENCE = "呃我們明天下午三點不對四點開會"

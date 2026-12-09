@@ -30,6 +30,7 @@ import key_rejection
 import pipeline
 import providers
 import speech_gate
+import translation
 import vocabulary
 from text_processing import DEEPSEEK_REJECTED_WARNING, filter_asr_result, to_traditional
 from delivery_policy import can_auto_paste
@@ -412,6 +413,16 @@ def polish_provider():
     return value if providers.is_valid_polish(value) else "groq"
 
 
+def get_translate():
+    """config 的 translate=en|ja|ko|off → 語言碼或 None（沒寫、off、不認得都是 None）。"""
+    return translation.parse(read_conf().get("translate"))
+
+
+def translate_languages():
+    """選單用的清單，格式與 Mac /health 相同。"""
+    return [{"id": code, "label": label} for code, label, _ in translation.LANGUAGES]
+
+
 def vendor_key(vendor):
     """Key for a table vendor: its key_file beside groq.key (file only, as for Groq and DeepSeek)."""
     entry = providers.provider(vendor)
@@ -513,13 +524,16 @@ def local_command(name, vendor, payload=""):
     return json.dumps({"ok": ok, "message": message}, ensure_ascii=False)
 
 
-def process_text(text, mode, normalize, vocab=None, info=None):
-    """Return (text, warning). `info`, when given, receives polish_engine."""
+def process_text(text, mode, normalize, vocab=None, info=None, translate=None):
+    """Return (text, warning). `info`, when given, receives polish_engine, translate and translated.
+    `translate` is a language code (the caller reads the setting once per sentence); default None
+    keeps the old behavior, and this function then never reads the translate setting."""
     if info is None:
         info = {}
+    translate = translation.parse(translate)
     polishers = []
     disabled = None
-    if mode == "ai" and len(text.strip()) >= 3:
+    if mode == "ai" and len(text.strip()) >= (1 if translate else 3):
         if not ai_enabled():
             disabled = "AI 潤飾已在設定中關閉，只做規則整理。"
         else:
@@ -529,10 +543,14 @@ def process_text(text, mode, normalize, vocab=None, info=None):
                     "groq": lambda: pipeline.GroqPolisher(lambda: cloud_asr.read_key(GROQ_KEYFILE), log=log),
                     "deepseek": lambda: pipeline.DeepSeekPolisher(lambda t: ai_clean(t)),
                 },
-                key_for=vendor_key, log=log, custom_settings=custom_settings, local_model=local_model)
+                key_for=vendor_key, log=log, custom_settings=custom_settings, local_model=local_model,
+                **({"translate": translate} if translate else {}))
     result = pipeline.process(text, mode, polishers=polishers, normalize=normalize, vocab=vocab,
-                              clean=clean_filler_words, disabled_warning=disabled)
+                              clean=clean_filler_words, disabled_warning=disabled,
+                              **({"translate": translate} if translate else {}))
     info["polish_engine"] = result.polish_engine
+    info["translate"] = translate
+    info["translated"] = bool(translate) and mode == "ai" and result.polish_engine not in ("rules", "none")
     info["key_rejected"] = result.key_rejected
     return result.text, result.warning
 
@@ -948,6 +966,7 @@ class Daemon:
         polish_info = {"polish_engine": "none"}
         asr_text = final_text = ""
         mode = get_mode()
+        translate = get_translate()  # once per sentence: a changed setting applies to the next one
         stage = "asr"
         try:
             t = time.time()
@@ -967,7 +986,8 @@ class Daemon:
             stage = "polish"
             t = time.time()
             text, warning = process_text(text, mode, self.normalize,
-                                         vocab=self.last_vocab, info=polish_info)
+                                         vocab=self.last_vocab, info=polish_info,
+                                         **({"translate": translate} if translate else {}))
             final_text = text
             for vendor in polish_info.get("key_rejected", ()):
                 notify_key_rejected(vendor, "polish")
@@ -976,6 +996,8 @@ class Daemon:
             t = time.time()
             result = self.output(text, warning=warning) or "done"
             timing["deliver"] = time.time() - t
+            if warning == translation.FAILED_WARNING:  # the only warning that is announced
+                notify("VoiceTyper", translation.FAILED_WARNING, timeout=4000)
         except Exception as e:
             log("error", repr(e))
             # A crash after a rejection (e.g. local fallback failing) must not hide the bad key.
@@ -988,6 +1010,8 @@ class Daemon:
             asr_label = self.last_asr_engine + ("(fallback)" if self.last_asr_fallback else "")
             self.last_summary = {"total": round(total, 1), "asr_engine": asr_label,
                                  "polish_engine": polish_info["polish_engine"], "result": result}
+            if translate:  # the key only appears while translating, so the old summary is unchanged
+                self.last_summary["translated"] = bool(polish_info.get("translated"))
             log("timing stop=%.2fs asr=%.1fs polish=%.1fs deliver=%.1fs total=%.1fs result=%s "
                 "audio=%.1fs speech=%.1fs segments=%s retried=%s max_temp=%.1f threads=%d asr_engine=%s polish_engine=%s"
                 % (self.stop_seconds, timing["asr"], timing["polish"], timing["deliver"],
@@ -1205,6 +1229,8 @@ class Daemon:
                           if asr == "groq" and has_key else "small · CPU int8（本機）")
                 return json.dumps({"state": self.state, "mode": get_mode(), "deepseek": ai_enabled(),
                                    "engine": engine, "asr": asr, "polish": polish_provider(),
+                                   "translate": get_translate() or "off",
+                                   "translate_languages": translate_languages(),
                                    "groq_key": has_key, "keys": keys, "rejected": rejected,
                                    "custom": {"configured": all(custom_settings())},
                                    **local_vendor_status(),
@@ -1213,6 +1239,10 @@ class Daemon:
                 if cmd[4:] not in ("groq", "local"):
                     return "error"
                 update_conf({"asr": cmd[4:]})
+            elif cmd.startswith("translate "):
+                if cmd[10:] not in ("off",) + tuple(code for code, _, _ in translation.LANGUAGES):
+                    return "error"
+                update_conf({"translate": cmd[10:]})
             elif cmd.startswith("polish "):
                 if not providers.is_valid_polish(cmd[7:]):
                     return "error"
