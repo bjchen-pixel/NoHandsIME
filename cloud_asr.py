@@ -140,8 +140,35 @@ def validate_groq_key(raw):
 MODELS_URL = "https://api.groq.com/openai/v1/models"
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Refuse every redirect: urllib would resend the Authorization header to the new address
+    (and may downgrade https to http). The 3xx surfaces as an HTTPError instead."""
+
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+_REAL_URLOPEN = urllib.request.urlopen
+_NO_REDIRECT_OPENER = urllib.request.build_opener(_NoRedirect)
+
+
+def safe_urlopen(request, timeout=None):
+    """urlopen that never follows redirects. If something replaced urllib.request.urlopen (tests),
+    that replacement is used so existing fakes keep working."""
+    if urllib.request.urlopen is not _REAL_URLOPEN:
+        return urllib.request.urlopen(request, timeout=timeout)
+    return _NO_REDIRECT_OPENER.open(request, timeout=timeout)
+
+
+def keyed_opener(opener):
+    """The opener to use for a request that carries a key: the default (None or the real urlopen)
+    becomes safe_urlopen; an injected opener (tests, platform hooks) is kept."""
+    return safe_urlopen if opener is None or opener is _REAL_URLOPEN else opener
+
+
 def check_groq_key(key, opener=urllib.request.urlopen, timeout=8):
     """Verify the key with a cheap authenticated call. Never raises; never echoes the key."""
+    opener = keyed_opener(opener)
     request = urllib.request.Request(MODELS_URL, method="GET", headers={
         "Authorization": "Bearer " + key, "User-Agent": "WhisperTyper"})
     try:

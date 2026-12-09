@@ -65,7 +65,6 @@ def deepseek_enabled():
 
 MODES = ('raw', 'clean', 'ai')
 ASR_ENGINES = ('groq', 'local')
-POLISH_ENGINES = ('groq', 'deepseek')
 
 
 def get_mode():
@@ -78,9 +77,15 @@ def get_asr():
     return value if value in ASR_ENGINES else 'groq'
 
 
+def polish_engines():
+    """Ids of the vendors that can polish, from the PROVIDERS table."""
+    import providers  # repo root, on sys.path once whispertyper_win is imported
+    return tuple(providers.polish_vendors())
+
+
 def get_polish():
     value = read_config().get('polish', '').lower()
-    return value if value in POLISH_ENGINES else 'groq'
+    return value if value in polish_engines() else 'groq'
 
 
 def _write_value(name, value):
@@ -105,9 +110,50 @@ def set_asr(engine):
 
 
 def set_polish(engine):
-    if engine not in POLISH_ENGINES:
-        raise ValueError('polish must be one of: %s' % ', '.join(POLISH_ENGINES))
+    if engine not in polish_engines():
+        raise ValueError('polish must be one of: %s' % ', '.join(polish_engines()))
     _write_value('polish', engine)
+
+
+def get_custom_settings():
+    """(base_url, model) of the custom OpenAI-compatible polish service; each is None when missing
+    or invalid, so a hand-edited bad value never reaches the network."""
+    import providers
+    values = read_config()
+    return (providers.validate_custom_url(values.get('custom_url'))[0],
+            providers.validate_custom_model(values.get('custom_model'))[0])
+
+
+def set_custom(base_url, model):
+    """Validate and save the custom service address. ValueError (message to show) when either is bad;
+    nothing is written then."""
+    import providers
+    url, message = providers.validate_custom_url(base_url)
+    if url is None:
+        raise ValueError(message)
+    name, message = providers.validate_custom_model(model)
+    if name is None:
+        raise ValueError(message)
+    _write_value('custom_url', url)
+    _write_value('custom_model', name)
+
+
+def get_local_model(vendor):
+    """The model chosen for a local polish vendor (Ollama, LM Studio); None when unset or invalid."""
+    import providers
+    return providers.saved_local_model(vendor, read_config())
+
+
+def set_local_model(vendor, model):
+    """Validate and save the chosen model of a local vendor. ValueError (message to show) when the
+    model is bad or the vendor is not a local one; nothing is written then."""
+    import providers
+    if vendor not in providers.local_vendors():
+        raise ValueError('not a local vendor: %s' % vendor)
+    name, message = providers.validate_custom_model(model)
+    if name is None:
+        raise ValueError(message)
+    _write_value(providers.provider(vendor)['model_key'], name)
 
 
 def set_deepseek(enabled):
@@ -170,6 +216,53 @@ def get_groq_key(keyring_backend=None):
     return _lookup_key('GROQ_API_KEY', 'groq.key', GROQ_KEYRING_USER, keyring_backend)
 
 
+def get_provider_key(vendor_id, keyring_backend=None):
+    """Key for any table vendor, looked up like Groq/DeepSeek: env var, key file, Credential Manager
+    (all names come from the PROVIDERS table). None for an unknown or keyless vendor."""
+    import providers  # repo root, on sys.path once whispertyper_win is imported
+    entry = providers.provider(vendor_id)
+    if entry is None or not entry.get('key_file'):
+        return None
+    return _lookup_key(entry['env_var'] or '', entry['key_file'], entry['keychain_service'],
+                       keyring_backend)
+
+
+def save_provider_key(vendor_id, key, keyring_backend=None):
+    """Store a table vendor's key in Credential Manager under the service name the table gives it.
+    ValueError for an unknown vendor or one that needs no key."""
+    import providers
+    entry = providers.provider(vendor_id)
+    if entry is None or not entry.get('keychain_service'):
+        raise ValueError('no key storage for vendor')
+    _store_key(key, entry['keychain_service'], keyring_backend)
+
+
+def clear_provider_key(vendor_id, keyring_backend=None):
+    """Forget a vendor's key everywhere it is read from: the Credential Manager item and the key file
+    in the config folder. Nothing to delete is fine. RuntimeError (no key text in it) when a deletion
+    fails, so the caller never reports success for a key that is still there."""
+    import providers
+    entry = providers.provider(vendor_id)
+    if entry is None or not entry.get('keychain_service'):
+        return
+    failed = False
+    try:
+        backend = keyring_backend or _default_keyring()
+        if (backend.get_password(KEYRING_SERVICE, entry['keychain_service']) or '').strip():
+            backend.delete_password(KEYRING_SERVICE, entry['keychain_service'])
+    except Exception:
+        failed = True
+    if entry.get('key_file'):
+        try:
+            os.remove(os.path.join(config_dir(), entry['key_file']))
+        except FileNotFoundError:
+            pass
+        except OSError:
+            failed = True
+    if failed:
+        raise RuntimeError('Could not remove the key (credential store or key file)')
+
+
 def save_groq_key(key, keyring_backend=None):
     _store_key(key, GROQ_KEYRING_USER, keyring_backend)
 
@@ -178,11 +271,13 @@ def key_status(keyring_backend=None):
     """Which vendors have a key, by the same lookup the pipeline uses. Booleans only;
     from_env is True when the environment variable is what would be used (it wins over
     the key file and Credential Manager)."""
+    import providers
     status = {}
-    for vendor, env_name, file_name, keyring_user in (
-            ('groq', 'GROQ_API_KEY', 'groq.key', GROQ_KEYRING_USER),
-            ('deepseek', 'DEEPSEEK_API_KEY', 'deepseek.key', KEYRING_USER)):
-        present = bool(_lookup_key(env_name, file_name, keyring_user, keyring_backend))
-        from_env = present and bool(os.environ.get(env_name, '').strip())
-        status[vendor] = {'present': present, 'from_env': from_env}
+    for entry in providers.PROVIDERS:
+        if not entry.get('needs_key'):
+            continue
+        env_name = entry['env_var'] or ''
+        present = bool(_lookup_key(env_name, entry['key_file'], entry['keychain_service'], keyring_backend))
+        from_env = present and bool(env_name and os.environ.get(env_name, '').strip())
+        status[entry['id']] = {'present': present, 'from_env': from_env}
     return status

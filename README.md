@@ -2,6 +2,11 @@
 
 **繁體中文** · [English](README.en.md) · [简体中文](README.zh-CN.md) · [日本語](README.ja.md) · [한국어](README.ko.md)
 
+> [!IMPORTANT]
+> 👉 **第一次來、不會寫程式？從這裡開始 → [小白安裝指引（圖文說明書）](https://bjchen-pixel.github.io/NoHandsIME/)**
+>
+> 這一頁下面的程式碼不用看懂。打開說明書，把裡面準備好的文字複製貼給 AI 助理（例如 Claude、ChatGPT），它會一步步幫你裝好。也有 [PDF 版](docs/manual/NoHandsIME-使用說明書.pdf)。
+
 **用注音的人，終於有一個「講完就直接出字」的語音輸入工具。**  
 按熱鍵說話 → AI 潤成通順的台灣口語 → 透過系統輸入法直接打進游標位置。  
 Chrome、VS Code、Electron 程式都打得進去，不改你的剪貼簿，不跟新酷音打架。
@@ -17,7 +22,6 @@ macOS ✅ · Linux（GNOME / IBus）✅ · Windows 基礎可用 · 免費 Groq A
 
 > **English speakers:** see **[README.en.md](README.en.md)**. Issues and PRs in English are welcome.
 
-📖 **[開啟圖文使用說明書（不寫程式也能跟著 AI 助理安裝）](https://bjchen-pixel.github.io/NoHandsIME/)** · [PDF 版](docs/manual/NoHandsIME-使用說明書.pdf)
 
 ---
 

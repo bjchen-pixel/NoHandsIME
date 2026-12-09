@@ -42,6 +42,9 @@ MODES = ("raw", "clean", "ai")  # ai = DeepSeek 雲端整理（失敗時退回�
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 logger = logging.getLogger("WhisperServer")
 KEY_CHECK_OPENER = urllib.request.urlopen  # looked up at call time so tests can swap it
+CUSTOM_TEST_OPENER = urllib.request.urlopen  # same, for the custom service 「測試」
+LOCAL_DETECT_OPENER = None  # None = the no-redirect opener; tests swap it. Detection of Ollama / LM Studio
+LOCAL_TEST_OPENER = None  # same, for the local vendors' 「測試」
 
 
 def load_vocab(menu_words=None):
@@ -141,6 +144,67 @@ def refresh_keychain_presence(provider_id=None):
             text_processing.refresh_keychain_presence(provider["keychain_service"])
 
 
+def custom_polish_state():
+    """{"base_url", "model", "has_key"} of the custom polish service; never the key itself."""
+    base_url, model = text_processing.custom_settings()
+    entry = providers.provider("custom")
+    present, _ = text_processing.key_presence("", text_processing.provider_key_file("custom"),
+                                              entry["keychain_service"])
+    return {"base_url": base_url or "", "model": model or "", "has_key": present}
+
+
+def _custom_fields(data):
+    """Validated (base_url, model) of a custom-service request; ValueError carries the message to show."""
+    base_url, message = providers.validate_custom_url(data.get("base_url"))
+    if base_url is None:
+        raise ValueError(message)
+    model, message = providers.validate_custom_model(data.get("model"))
+    if model is None:
+        raise ValueError(message)
+    return base_url, model
+
+
+def custom_polish_test(data):
+    """Body of POST /custom_polish/test: {"ok", "message", "text"?}. A key in the request wins (empty
+    means no key); without one the stored key is used only when the URL is the stored one (see providers.stored_key_for_test). The key is never part of the reply."""
+    if "key" in data:
+        key = _key_field(data)
+        key, message = providers.validate_key("custom", key)
+        if key is None:
+            return {"ok": False, "message": message}
+        ok, message = cloud_polish.test_custom(data.get("base_url"), key, data.get("model"),
+                                               opener=CUSTOM_TEST_OPENER)
+        note = None
+    else:
+        ok, message, note = cloud_polish.test_custom_stored(
+            data.get("base_url"), data.get("model"), text_processing.custom_settings()[0],
+            text_processing.get_provider_key("custom"), opener=CUSTOM_TEST_OPENER)
+    extra = "\n" + note if note else ""
+    if ok:
+        return {"ok": True, "message": "測試成功，整理結果：" + message + extra, "text": message}
+    return {"ok": False, "message": message + extra}
+
+
+def local_models_state(vendor):
+    """Body of GET /local_models/<vendor>: {"running", "models", "model"}; model is the saved choice ("" if none)."""
+    detected = providers.detect_local_models(vendor, opener=LOCAL_DETECT_OPENER)
+    return {**detected, "model": text_processing.local_model(vendor) or ""}
+
+
+def local_model_test(vendor, data):
+    """Body of POST /local_models/<vendor>/test: {"ok", "message", "text"?}; same wording as the custom test."""
+    ok, message = cloud_polish.test_local(vendor, data.get("model"), opener=LOCAL_TEST_OPENER)
+    if ok:
+        return {"ok": True, "message": "測試成功，整理結果：" + message, "text": message}
+    return {"ok": False, "message": message}
+
+
+def local_vendor_health():
+    """{vendor: {"configured", "model"}} for each local polish vendor, for /health."""
+    models = {vendor: text_processing.local_model(vendor) for vendor in providers.local_vendors()}
+    return {vendor: {"configured": bool(model), "model": model or ""} for vendor, model in models.items()}
+
+
 class Cancelled(Exception):
     pass
 
@@ -216,9 +280,15 @@ class WhisperEngine:
         """(polishers, disabled_warning) for ai mode; each name is looked up at call time."""
         if not deepseek_enabled():
             return [], "AI 潤飾已在設定中關閉，只做規則整理。"
-        if polish_engine_setting() == "deepseek":
-            return [pipeline.DeepSeekPolisher(lambda text: deepseek_clean(text))], None
-        return [pipeline.GroqPolisher(lambda: get_groq_key(), log=logger.info)], None
+        builders = {
+            "groq": lambda: pipeline.GroqPolisher(lambda: get_groq_key(), log=logger.info),
+            "deepseek": lambda: pipeline.DeepSeekPolisher(lambda text: deepseek_clean(text)),
+        }
+        return pipeline.build_polishers(
+            polish_engine_setting(), builders=builders, log=logger.info,
+            key_for=lambda vendor: text_processing.get_provider_key(vendor),
+            custom_settings=lambda: text_processing.custom_settings(),
+            local_model=lambda vendor: text_processing.local_model(vendor)), None
 
     def warmup(self):
         try:
@@ -370,9 +440,16 @@ class RequestHandler(BaseHTTPRequestHandler):
             pass
 
     def do_GET(self):
+        if self.path == "/custom_polish":
+            return self._send_json(custom_polish_state())
+        if self.path.startswith("/local_models/"):
+            vendor = self.path[len("/local_models/"):]
+            if vendor not in providers.local_vendors():
+                return self._send_json({"error": "Not Found"}, 404)
+            return self._send_json(local_models_state(vendor))
         if self.path != "/health":
             return self._send_json({"error": "Not Found"}, 404)
-        self._send_json({"status": "ready" if engine.warmed else "error" if engine.warmup_error else "warming", "error": engine.warmup_error, "model": engine.model_name, "mode": engine.mode, "port": PORT, "api_version": API_VERSION, "asr": asr_engine_setting(), "polish": polish_engine_setting(), "keys": key_status()})
+        self._send_json({"status": "ready" if engine.warmed else "error" if engine.warmup_error else "warming", "error": engine.warmup_error, "model": engine.model_name, "mode": engine.mode, "port": PORT, "api_version": API_VERSION, "asr": asr_engine_setting(), "polish": polish_engine_setting(), "keys": key_status(), "polish_vendors": providers.polish_options(), "key_vendors": providers.key_options(), "key_details": providers.key_details(), "custom": {"configured": all(text_processing.custom_settings())}, **local_vendor_health()})
 
     def _key_endpoint(self, data):
         """Key endpoints: an unexpected error gets a fixed message; only its type name is logged
@@ -400,6 +477,64 @@ class RequestHandler(BaseHTTPRequestHandler):
                 refresh_keychain_presence("groq")
                 verified, message = cloud_asr.check_groq_key(key, opener=KEY_CHECK_OPENER)
                 return self._send_json({"success": True, "verified": verified, "message": message})
+        except KeyFieldError:
+            raise
+        except Exception as error:
+            logger.error("Key request failed: %s", type(error).__name__)
+            return self._send_json({"success": False, "error": "金鑰處理失敗，請稍後重試。"}, 500)
+
+    def _local_models_post(self, data):
+        """POST /local_models/<vendor>: save the chosen model (400 with a message when invalid);
+        POST /local_models/<vendor>/test: try it without saving.
+        Only the table's local vendors exist here; any other id is 404."""
+        vendor, testing = self.path[len("/local_models/"):], False
+        if vendor.endswith("/test"):
+            vendor, testing = vendor[:-len("/test")], True
+        if vendor not in providers.local_vendors():
+            return self._send_json({"error": "Not Found"}, 404)
+        if testing:
+            return self._send_json(local_model_test(vendor, data))
+        model, message = providers.validate_custom_model(data.get("model"))
+        if model is None:
+            raise ValueError(message)
+        write_config_value(providers.provider(vendor)["model_key"], model)
+        return self._send_json({"success": True, "model": model})
+
+    def _provider_key_endpoint(self, data):
+        """POST /provider_key/<id>[/check] for any table vendor with a key_file: format check, or
+        save to the table's key_file and verify online (when the table has a check). A vendor whose key is
+        optional (custom) accepts an empty key, which deletes the stored one. Same secrecy rules as _key_endpoint."""
+        vendor, check = self.path[len("/provider_key/"):], False
+        if vendor.endswith("/check"):
+            vendor, check = vendor[:-len("/check")], True
+        entry = providers.provider(vendor)
+        if entry is None or not entry.get("key_file"):
+            return self._send_json({"error": "Not Found"}, 404)
+        try:
+            key, message = providers.validate_key(vendor, _key_field(data))
+            if check:
+                return self._send_json({"success": True, "valid": key is not None, "message": message})
+            if key is None:
+                return self._send_json({"success": False, "error": message}, 400)
+            path = text_processing.provider_key_file(vendor)
+            if key == "":
+                try:
+                    os.remove(path)
+                except FileNotFoundError:
+                    pass
+                gone = text_processing.delete_keychain_item(entry.get("keychain_service"))
+                text_processing.refresh_keychain_presence(entry.get("keychain_service"))
+                if not gone:
+                    return self._send_json({"success": False, "error": "鑰匙圈裡的金鑰刪除失敗，請到「鑰匙圈存取」手動刪除 %s。"
+                                            % entry["keychain_service"]}, 500)
+                return self._send_json({"success": True, "verified": None, "message": "已清除金鑰"})
+            cloud_asr.save_key(path, key)
+            refresh_keychain_presence(vendor)
+            if not entry.get("check"):
+                return self._send_json({"success": True, "verified": None,
+                                        "message": "金鑰已儲存（這項服務沒有線上驗證，請用「測試」確認）"})
+            verified, message = providers.check_key(vendor, key, opener=KEY_CHECK_OPENER)
+            return self._send_json({"success": True, "verified": verified, "message": message})
         except KeyFieldError:
             raise
         except Exception as error:
@@ -439,12 +574,25 @@ class RequestHandler(BaseHTTPRequestHandler):
                 return self._send_json({"success": True, "asr": asr})
             if self.path == "/polish":
                 polish = data.get("polish")
-                if polish not in ("groq", "deepseek"):
-                    raise ValueError("潤飾服務只能是 groq 或 deepseek。")
+                if not providers.is_valid_polish(polish):
+                    raise ValueError("潤飾服務只能是 %s。" % " 或 ".join(providers.polish_vendors()))
                 write_config_value("polish", polish)
                 return self._send_json({"success": True, "polish": polish})
+            if self.path.startswith("/local_models/"):
+                return self._local_models_post(data)
+            if self.path == "/custom_polish":
+                base_url, model = _custom_fields(data)
+                if data.get("check_only"):  # the page validates everything before it writes anything
+                    return self._send_json({"success": True, "base_url": base_url, "model": model})
+                write_config_value("custom_url", base_url)
+                write_config_value("custom_model", model)
+                return self._send_json({"success": True, "base_url": base_url, "model": model})
+            if self.path == "/custom_polish/test":
+                return self._send_json(custom_polish_test(data))
             if self.path in KEY_PATHS:
                 return self._key_endpoint(data)
+            if self.path.startswith("/provider_key/"):
+                return self._provider_key_endpoint(data)
             if self.path != "/transcribe":
                 return self._send_json({"error": "Not Found"}, 404)
             mode = data.get("mode", engine.mode)

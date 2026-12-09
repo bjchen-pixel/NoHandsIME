@@ -89,6 +89,23 @@ class PolishCommandTests(SocketBase):
             self.assertEqual(self.daemon.handle(bad), "error")
         self.assertEqual(vt.read_conf(), {"polish": "deepseek"})
 
+    def test_table_vendor_is_accepted_by_command_and_reported_in_status(self):
+        fake = {"id": "fake", "label": "Fake", "asr": False, "polish": True, "needs_key": True,
+                "key_file": "fake.key", "env_var": "FAKE_KEY", "keychain_service": "FAKE_KEY",
+                "polish_api": "openai_chat", "base_url": "https://fake.test/v1",
+                "polish_model": "fake-1", "polish_extra": {}, "asr_prompt": False}
+        with patch.object(vt.providers, "PROVIDERS", vt.providers.PROVIDERS + [fake]):
+            self.assertEqual(self.daemon.handle("polish fake"), "ok")
+            self.assertEqual(vt.read_conf()["polish"], "fake")
+            self.assertEqual(self.status()["polish"], "fake")
+            vt.write_conf({"polish": "FAKE"})
+            self.assertEqual(self.status()["polish"], "fake")  # read side is case-insensitive
+            vt.write_conf({"polish": "fake"})
+            for bad in ("polish local", "polish nonsense", "polish FAKE"):
+                self.assertEqual(self.daemon.handle(bad), "error")
+            self.assertEqual(vt.read_conf(), {"polish": "fake"})
+        self.assertEqual(self.status()["polish"], "groq")  # vendor left the table
+
 
 class StatusJsonTests(SocketBase):
     def test_engine_text_describes_reality(self):
@@ -141,7 +158,10 @@ class StatusKeysTests(SocketBase):
     def test_keys_report_presence_per_vendor_from_the_key_files_only(self):
         self.assertEqual(self.status()["keys"], {
             "groq": {"present": False, "from_env": False},
-            "deepseek": {"present": False, "from_env": False}})
+            "deepseek": {"present": False, "from_env": False},
+            "openai": {"present": False, "from_env": False},
+            "gemini": {"present": False, "from_env": False},
+            "openrouter": {"present": False, "from_env": False}})
         Path(self.ds_keyfile).write_text("sk-" + "d" * 30 + "\n")
         keys = self.status()["keys"]
         self.assertEqual(keys["deepseek"], {"present": True, "from_env": False})

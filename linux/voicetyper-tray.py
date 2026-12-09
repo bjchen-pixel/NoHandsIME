@@ -21,7 +21,6 @@ import providers  # noqa: E402
 CONFIG_DIR = Path.home() / ".config/voicetyper"
 VOCAB_PATH = CONFIG_DIR / "vocabulary.txt"
 GROQ_KEY_PATH = CONFIG_DIR / "groq.key"
-KEY_VENDORS = (("groq", "Groq"), ("deepseek", "DeepSeek"))
 VOCAB_TEMPLATE = """# 常用詞
 # 一行一個，越容易被聽錯的放越前面（辨識提示只取最前面約 16 個）
 
@@ -39,9 +38,9 @@ LABELS = {"idle": "待命", "recording": "錄音中", "busy": "辨識中", "offl
 MODES = {"raw": "原文（只轉繁體）", "clean": "本機去贅詞", "ai": "AI 整理"}
 
 
-def request(command):
+def request(command, timeout=1):
     with socket.socket(socket.AF_UNIX) as client:
-        client.settimeout(1)
+        client.settimeout(timeout)
         client.connect(SOCK)
         client.sendall(command.encode())
         return client.recv(65536).decode()
@@ -74,6 +73,156 @@ def key_status_text(present, verified):
     return {True: "可以使用 ✓", False: "被拒絕，請到後台重新產生"}.get(verified, "尚未驗證")
 
 
+def _polish_label(vendor):
+    entry = next((o for o in providers.polish_options() if o["id"] == vendor), None)
+    return entry["label"] if entry else "Groq Qwen"
+
+
+def polish_mode_label(vendor):
+    """Menu text of the AI polish mode: names the vendor from the table (Groq Qwen if unknown)."""
+    return "AI 整理（%s）" % _polish_label(vendor)
+
+
+def polish_toggle_label(vendor):
+    """Menu text of the cloud-polish switch: the vendor's plain table label (Groq if unknown)."""
+    entry = providers.provider(vendor)
+    return "允許 AI 潤飾（%s）" % (entry["label"] if entry else "Groq")
+
+
+def polish_warning(option, keys):
+    """Warning beside a polish choice: only for a vendor that needs a key and has none."""
+    if option["needs_key"] and not keys.get(option["id"], {}).get("present", False):
+        return "⚠ 尚未設定金鑰"
+    return ""
+
+
+def vendor_key_path(vendor):
+    """Where the tray saves a table vendor's key: CONFIG_DIR plus the table's key_file."""
+    return str(CONFIG_DIR / providers.provider(vendor)["key_file"])
+
+
+def selected_polish(value):
+    """The polish choice to show as selected: the daemon's value if the table knows it, else groq."""
+    return value if providers.is_valid_polish(value) else "groq"
+
+
+def custom_page_state(send=None):
+    """Saved custom-service settings for the page: base_url, model, has_key (never the key), configured."""
+    send = send or request  # looked up at call time so a screenshot helper can swap request
+    try:
+        data = json.loads(send("custom-get"))
+    except (OSError, ValueError):
+        data = {}
+    state = {"base_url": data.get("base_url") or "", "model": data.get("model") or "",
+             "has_key": bool(data.get("has_key"))}
+    state["configured"] = bool(state["base_url"] and state["model"])
+    return state
+
+
+CUSTOM_TEST_TIMEOUT = 20  # the daemon's own network limit is about 15 s
+
+
+def custom_test(base_url, model, typed_key, cleared, send=None):
+    """The page's 「測試」: (ok, message). The key is sent only when typed (or "" after clearing);
+    an untouched field omits it so the daemon may apply the stored key to the stored URL."""
+    send = send or request
+    body = {"base_url": base_url, "model": model}
+    key = providers.custom_test_key(typed_key, cleared)
+    if key is not None:
+        body["key"] = key
+    try:
+        reply = json.loads(send("custom-test " + json.dumps(body, ensure_ascii=False), CUSTOM_TEST_TIMEOUT))
+        return bool(reply["ok"]), str(reply.get("message", ""))
+    except OSError:
+        return False, "語音服務沒有回應，請稍後再試。"
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return False, "語音服務回應無法讀取。"
+
+
+def custom_save(base_url, model, typed_key, cleared, send=None):
+    """The page's 「儲存」: (ok, message). Validate everything first, then write the key file (0600)
+    or delete it, then send the address to the daemon, then select custom as the polish vendor.
+    A failure leaves everything after it untouched."""
+    send = send or request
+    action, key = providers.custom_key_action(typed_key, cleared)
+    for checked, problem in (providers.validate_custom_url(base_url), providers.validate_custom_model(model)):
+        if checked is None:
+            return False, problem
+    if action == "set":
+        key, message = providers.validate_key("custom", key)
+        if key is None:
+            return False, message
+    path = vendor_key_path("custom")
+    try:
+        if action == "set":
+            cloud_asr.save_key(path, key)
+        elif action == "clear":
+            try:
+                os.remove(path)
+            except FileNotFoundError:
+                pass
+    except OSError:
+        return False, "金鑰儲存失敗，請再試一次" if action == "set" else "金鑰清除失敗，請手動刪除 " + path
+    try:
+        reply = json.loads(send("custom-set " + json.dumps({"base_url": base_url, "model": model}, ensure_ascii=False)))
+        if not reply["ok"]:
+            return False, str(reply.get("message", ""))
+        send("polish custom")
+    except OSError:
+        return False, "語音服務沒有回應，請稍後再試。"
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return False, "語音服務回應無法讀取。"
+    return True, ""
+
+
+LOCAL_DETECT_TIMEOUT = 30  # the daemon probes every model, about a second each at most
+LOCAL_TEST_TIMEOUT = 45    # the local polish limit is 30 s
+
+
+def local_page_detect(vendor, send=None):
+    """What the daemon sees on this vendor's localhost address: {"running", "models", "model"}
+    (model is the saved choice, "" if none). Anything unreadable reads as not running."""
+    send = send or request
+    nothing = {"running": False, "models": [], "model": ""}
+    try:
+        data = json.loads(send("local-models " + vendor, LOCAL_DETECT_TIMEOUT))
+        models = [m for m in data["models"] if isinstance(m, str)]
+        return {"running": bool(data["running"]), "models": models, "model": str(data.get("model") or "")}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return nothing
+
+
+def _local_reply(send, command, timeout):
+    """(ok, message) of a local-set / local-test reply."""
+    try:
+        reply = json.loads(send(command, timeout))
+        return bool(reply["ok"]), str(reply.get("message", ""))
+    except OSError:
+        return False, "語音服務沒有回應，請稍後再試。"
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return False, "語音服務回應無法讀取。"
+
+
+def local_test(vendor, model, send=None):
+    """The local page's 「測試」: (ok, message)."""
+    return _local_reply(send or request, "local-test %s %s" % (vendor, json.dumps({"model": model}, ensure_ascii=False)),
+                        LOCAL_TEST_TIMEOUT)
+
+
+def local_save(vendor, model, send=None):
+    """The local page's 「儲存」: (ok, message). Save the model, then select the vendor as polish;
+    when the save fails nothing is selected."""
+    send = send or request
+    ok, message = _local_reply(send, "local-set %s %s" % (vendor, json.dumps({"model": model}, ensure_ascii=False)), 1)
+    if not ok:
+        return False, message
+    try:
+        send("polish " + vendor)
+    except OSError:
+        return False, "語音服務沒有回應，請稍後再試。"
+    return True, ""
+
+
 class ProvidersWindow(Gtk.Window):
     """「服務與金鑰…」 (docs/v2/PROVIDERS-SPEC.md). Choices apply at once; keys go through ask_key."""
 
@@ -81,6 +230,7 @@ class ProvidersWindow(Gtk.Window):
         super().__init__(title="WhisperTyper · 服務與金鑰")
         self.tray = tray
         self.syncing = False
+        self.custom_model = ""      # saved model name, fetched from the daemon (never the key)
         self.set_default_size(480, -1)
         self.set_border_width(18)
         self.connect("delete-event", self.on_close)
@@ -114,16 +264,30 @@ class ProvidersWindow(Gtk.Window):
         self.asr_local, _ = radio_row(self.asr_groq, "本機（不送雲端）")
         header("AI 整理用哪一家")
         note("只在潤飾模式選「AI 整理」時使用；要不要用 AI 仍由選單的潤飾模式決定。")
-        self.polish_groq, self.polish_groq_warn = radio_row(None, "Groq Qwen")
-        self.polish_deepseek, self.polish_deepseek_warn = radio_row(self.polish_groq, "DeepSeek")
-        for button, command in ((self.asr_groq, "asr groq"), (self.asr_local, "asr local"),
-                                (self.polish_groq, "polish groq"), (self.polish_deepseek, "polish deepseek")):
+        self.polish_options = providers.polish_options()  # rows come from the provider table
+        self.polish_buttons, self.polish_warns, first = {}, {}, None
+        for option in self.polish_options:
+            button, warn = radio_row(first, option["label"])
+            first = first or button
+            self.polish_buttons[option["id"]], self.polish_warns[option["id"]] = button, warn
+            if option["id"] == "custom":  # 「設定…」 next to the radio reopens the custom page
+                settings = Gtk.Button(label="設定…")
+                settings.connect("clicked", lambda *_: self.open_custom_page())
+                warn.get_parent().pack_start(settings, False, False, 0)
+            if option["id"] in providers.local_vendors():  # 「選模型…」 next to a local radio opens its page
+                pick = Gtk.Button(label=providers.LOCAL_PICK_BUTTON)
+                pick.connect("clicked", lambda _b, vendor=option["id"]: self.open_local_page(vendor))
+                warn.get_parent().pack_start(pick, False, False, 0)
+            button.connect("toggled", self.on_choice, "polish " + option["id"])
+        for button, command in ((self.asr_groq, "asr groq"), (self.asr_local, "asr local")):
             button.connect("toggled", self.on_choice, command)
 
         header("金鑰")
         note("金鑰依廠商存放：Groq 一把同時給辨識與 AI 整理用。只存在這台電腦（~/.config/voicetyper/，權限 600），不會顯示或寫進紀錄。")
         self.key_rows = {}
-        for vendor, name in KEY_VENDORS:
+        self.key_options = providers.key_options()
+        for option in self.key_options:
+            vendor, name = option["id"], option["label"]
             row = Gtk.Box(spacing=10, margin_start=16)
             label = Gtk.Label(label=name, xalign=0)
             label.set_size_request(90, -1)
@@ -151,22 +315,267 @@ class ProvidersWindow(Gtk.Window):
         return True  # keep the window object; reopened from the menu
 
     def on_choice(self, button, command):
-        if not self.syncing and button.get_active():
-            self.tray.command(command)
+        if self.syncing or not button.get_active():
+            return
+        if command == "polish custom":
+            configured = bool((self.tray.data.get("custom") or {}).get("configured"))
+            if providers.custom_choice_action(configured) == "open_page":
+                self.update(self.tray.data, self.tray.key_verified)  # keep the previous vendor selected
+                self.open_custom_page()
+                return
+        for vendor in providers.local_vendors():
+            if command == "polish " + vendor:
+                configured = bool((self.tray.data.get(vendor) or {}).get("configured"))
+                if providers.local_choice_action(configured) == "open_page":
+                    self.update(self.tray.data, self.tray.key_verified)  # keep the previous vendor selected
+                    self.open_local_page(vendor)
+                    return
+        self.tray.command(command)
+
+    def open_local_page(self, vendor):
+        """Local model page (Ollama, LM Studio): detection status, model dropdown, 重新偵測, 測試／取消／儲存."""
+        dialog = Gtk.Dialog(title=providers.local_page_title(vendor), transient_for=self, modal=True)
+        dialog.set_default_size(480, -1)
+        content = dialog.get_content_area()
+        content.set_border_width(16)
+        content.set_spacing(6)
+
+        def caption(text, dim=False):
+            label = Gtk.Label(label=text, xalign=0)
+            label.set_line_wrap(True)
+            if dim:
+                label.get_style_context().add_class("dim-label")
+            content.add(label)
+            return label
+
+        status = caption(providers.LOCAL_DETECTING_TEXT)
+        caption("模型")
+        row = Gtk.Box(spacing=8)
+        combo = Gtk.ComboBoxText()
+        redetect = Gtk.Button(label=providers.LOCAL_REDETECT_BUTTON)
+        row.pack_start(combo, True, True, 0)
+        row.pack_start(redetect, False, False, 0)
+        content.add(row)
+        result = caption("")
+        caption(providers.LOCAL_PRIVACY_NOTE, dim=True)
+        test = Gtk.Button(label="測試")
+        cancel = Gtk.Button(label="取消")
+        save = Gtk.Button(label="儲存")
+        save.get_style_context().add_class("suggested-action")
+        actions = Gtk.Box(spacing=8)
+        for widget in (save, cancel, test):  # left to right: 測試 取消 儲存
+            actions.pack_end(widget, False, False, 0)
+        content.add(actions)
+        state = {"ids": [], "generation": 0, "testing": False, "saving": False, "closed": False}
+        dialog.connect("destroy", lambda *_: state.update(closed=True))  # late idle_add callbacks check this
+
+        def selected():
+            index = combo.get_active()
+            return state["ids"][index] if 0 <= index < len(state["ids"]) else None
+
+        def update_buttons(*_):
+            ready = providers.local_can_submit(selected())
+            test.set_sensitive(providers.local_can_test(selected(), state["testing"]))
+            save.set_sensitive(ready and not state["saving"])
+
+        def show(detection, saved):
+            status.set_text(providers.local_status_text(vendor, detection))
+            redetect.set_sensitive(detection is not None)
+            items, index = providers.local_model_items(detection["models"] if detection else [], saved)
+            state["ids"] = [model_id for model_id, _label in items]
+            combo.remove_all()
+            for _model_id, label in items:
+                combo.append_text(label)
+            if index is not None:
+                combo.set_active(index)
+            combo.set_sensitive(bool(items))
+            update_buttons()
+
+        def detect(*_):
+            state["generation"] += 1
+            generation = state["generation"]
+            show(None, "")
+
+            def run():
+                found = local_page_detect(vendor)
+
+                def apply():
+                    if not state["closed"] and generation == state["generation"]:
+                        show({"running": found["running"], "models": found["models"]}, found["model"])
+                    return False
+                GLib.idle_add(apply)
+            threading.Thread(target=run, daemon=True).start()
+
+        def finish_test(ok, message):
+            if state["closed"]:
+                return False
+            state["testing"] = False
+            test.set_label("測試")
+            update_buttons()
+            result.set_text(providers.custom_result_text(ok, message))
+            return False
+
+        def on_test(*_):
+            model = selected()
+            state["testing"] = True
+            test.set_sensitive(False)
+            test.set_label(providers.CUSTOM_TESTING_TEXT)
+            result.set_text("")
+
+            def run():
+                ok, message = local_test(vendor, model)
+                GLib.idle_add(finish_test, ok, message)
+            threading.Thread(target=run, daemon=True).start()
+
+        def finish_save(ok, message):
+            if state["closed"]:
+                return False
+            state["saving"] = False
+            update_buttons()
+            if not ok:
+                result.set_text(providers.custom_result_text(False, message))
+                return False
+            dialog.destroy()
+            self.tray.poll()
+            return False
+
+        def on_save(*_):
+            model = selected()
+            state["saving"] = True
+            update_buttons()
+
+            def run():  # two socket round-trips: never on the GTK thread
+                ok, message = local_save(vendor, model)
+                GLib.idle_add(finish_save, ok, message)
+            threading.Thread(target=run, daemon=True).start()
+
+        combo.connect("changed", update_buttons)
+        redetect.connect("clicked", detect)
+        test.connect("clicked", on_test)
+        cancel.connect("clicked", lambda *_: dialog.destroy())
+        save.connect("clicked", on_save)
+        dialog.show_all()
+        show(None, "")
+        detect()
+
+    def refresh_custom(self):
+        """Fetch the saved model name off the GTK thread, then redraw the side text."""
+        def run():
+            state = custom_page_state()
+            def apply():
+                self.custom_model = state["model"]
+                self.update(self.tray.data, self.tray.key_verified)
+                return False
+            GLib.idle_add(apply)
+        threading.Thread(target=run, daemon=True).start()
+
+    def open_custom_page(self):
+        """「自訂（OpenAI 相容）…」: address, optional key, model, 測試／儲存／取消."""
+        saved = custom_page_state()
+        dialog = Gtk.Dialog(title="WhisperTyper · 自訂（OpenAI 相容）", transient_for=self, modal=True)
+        dialog.set_default_size(480, -1)
+        content = dialog.get_content_area()
+        content.set_border_width(16)
+        content.set_spacing(6)
+
+        def caption(text, dim=False):
+            label = Gtk.Label(label=text, xalign=0)
+            label.set_line_wrap(True)
+            if dim:
+                label.get_style_context().add_class("dim-label")
+            content.add(label)
+            return label
+
+        caption("網址")
+        url = Gtk.Entry(text=saved["base_url"], placeholder_text="https://…/v1")
+        content.add(url)
+        caption(providers.CUSTOM_URL_NOTE, dim=True)
+        caption("金鑰（可留空）")
+        key_row = Gtk.Box(spacing=8)
+        key = Gtk.Entry()
+        key.set_visibility(False)           # never shows the text
+        key.set_invisible_char("●")
+        key.set_placeholder_text(providers.custom_key_placeholder(saved["has_key"], False))
+        clear = Gtk.Button(label="清除金鑰")
+        key_row.pack_start(key, True, True, 0)
+        key_row.pack_start(clear, False, False, 0)
+        content.add(key_row)
+        caption("模型")
+        model = Gtk.Entry(text=saved["model"], placeholder_text="gpt-4o-mini / llama3")
+        content.add(model)
+        result = caption("")
+        caption(providers.CUSTOM_PRIVACY_NOTE, dim=True)
+        test = Gtk.Button(label="測試")
+        cancel = Gtk.Button(label="取消")
+        save = Gtk.Button(label="儲存")
+        save.get_style_context().add_class("suggested-action")
+        actions = Gtk.Box(spacing=8)
+        for widget in (save, cancel, test):  # left to right: 測試 取消 儲存
+            actions.pack_end(widget, False, False, 0)
+        content.add(actions)
+        state = {"cleared": False}
+
+        def on_clear(*_):
+            key.set_text("")
+            state["cleared"] = True
+            key.set_placeholder_text(providers.custom_key_placeholder(saved["has_key"], True))
+
+        def finish_test(ok, message):
+            test.set_sensitive(True)
+            test.set_label("測試")
+            result.set_text(providers.custom_result_text(ok, message))
+            return False
+
+        def on_test(*_):
+            test.set_sensitive(False)
+            test.set_label(providers.CUSTOM_TESTING_TEXT)
+            result.set_text("")
+            args = (url.get_text(), model.get_text(), key.get_text(), state["cleared"])
+
+            def run():
+                ok, message = custom_test(*args)
+                GLib.idle_add(finish_test, ok, message)
+            threading.Thread(target=run, daemon=True).start()
+
+        def on_save(*_):
+            ok, message = custom_save(url.get_text(), model.get_text(), key.get_text(), state["cleared"])
+            if not ok:
+                result.set_text(providers.custom_result_text(False, message))
+                return
+            dialog.destroy()
+            self.refresh_custom()
+            self.tray.poll()
+
+        clear.connect("clicked", on_clear)
+        test.connect("clicked", on_test)
+        cancel.connect("clicked", lambda *_: dialog.destroy())
+        save.connect("clicked", on_save)
+        dialog.show_all()
 
     def update(self, data, verified):
         self.syncing = True
         asr = data.get("asr", "groq")
-        polish = data.get("polish", "groq")
+        polish = selected_polish(data.get("polish", "groq"))
         (self.asr_local if asr == "local" else self.asr_groq).set_active(True)
-        (self.polish_deepseek if polish == "deepseek" else self.polish_groq).set_active(True)
+        self.polish_buttons[polish].set_active(True)
         keys = data.get("keys") or {}
         groq = keys.get("groq", {}).get("present", bool(data.get("groq_key")))
-        deepseek = keys.get("deepseek", {}).get("present", False)
         self.asr_warn.set_text("" if groq else "⚠ 尚未設定金鑰，會改用本機辨識")
-        self.polish_groq_warn.set_text("" if groq else "⚠ 尚未設定金鑰")
-        self.polish_deepseek_warn.set_text("" if deepseek else "⚠ 尚未設定金鑰")
-        for vendor, name in KEY_VENDORS:
+        for option in self.polish_options:
+            self.polish_warns[option["id"]].set_text(polish_warning(option, keys))
+        custom = data.get("custom")
+        if custom is not None and "custom" in self.polish_warns:
+            self.polish_warns["custom"].set_text(
+                providers.custom_side_text(bool(custom.get("configured")), self.custom_model))
+            self.polish_warns["custom"].get_style_context().add_class("dim-label")
+        for vendor in providers.local_vendors():
+            local = data.get(vendor)
+            if local is not None and vendor in self.polish_warns:
+                self.polish_warns[vendor].set_text(
+                    providers.local_side_text(bool(local.get("configured")), str(local.get("model") or "")))
+                self.polish_warns[vendor].get_style_context().add_class("dim-label")
+        for option in self.key_options:
+            vendor, name = option["id"], option["label"]
             info = keys.get(vendor, {})
             present = info.get("present", groq if vendor == "groq" else False)
             status, button, env = self.key_rows[vendor]
@@ -306,10 +715,8 @@ class Tray:
         self.apply("reload_sensitive", can_reload(state), self.reload_item.set_sensitive)
         self.sync_toggle(self.mode_items.get(data.get("mode"), self.mode_items["ai"]), True)
         self.sync_toggle(self.ai, data.get("deepseek", False))
-        polish = "DeepSeek" if data.get("polish") == "deepseek" else "Groq"
-        self.apply("ai_label", "允許 AI 潤飾（%s）" % polish, self.ai.set_label)
-        self.apply("ai_mode_label", "AI 整理（%s）" % ("DeepSeek" if data.get("polish") == "deepseek" else "Groq Qwen"),
-                   self.mode_items["ai"].set_label)
+        self.apply("ai_label", polish_toggle_label(data.get("polish")), self.ai.set_label)
+        self.apply("ai_mode_label", polish_mode_label(data.get("polish")), self.mode_items["ai"].set_label)
         verified = self.__dict__.setdefault("key_verified", {})
         for vendor in data.get("rejected") or ():
             verified[vendor] = False
@@ -327,6 +734,11 @@ class Tray:
                    "groq:qwen/qwen3.8-27b": "Groq", "deepseek": "DeepSeek", "rules": "規則（AI 未回應）", "none": "無"}
         asr = last.get("asr_engine", "")
         polish = last.get("polish_engine", "")
+        for vendor, label in (("custom", "自訂"), ("ollama", "Ollama"), ("lmstudio", "LM Studio")):
+            if polish == vendor or polish.startswith(vendor + ":"):
+                polish = label + "：" + polish[len(vendor) + 1:] if ":" in polish else label
+                engines = dict(engines, **{polish: polish})
+                break
         return "%.1f 秒（辨識 %s · 潤飾 %s）" % (
             last.get("total", 0.0), engines.get(asr, asr or "?"), engines.get(polish, polish or "?"))
 
@@ -334,6 +746,7 @@ class Tray:
         if self.providers_window is None:
             self.providers_window = ProvidersWindow(self)
         self.providers_window.update(self.data, self.key_verified)
+        self.providers_window.refresh_custom()
         self.providers_window.present()
         self.poll()
 
@@ -366,7 +779,7 @@ class Tray:
             subprocess.run(["notify-send", "WhisperTyper", "無法變更自動啟動設定。"])
 
     def ask_key(self, vendor="groq", parent=None):
-        name = dict(KEY_VENDORS)[vendor]
+        name = providers.provider(vendor)["label"]
         dialog = Gtk.Dialog(title="WhisperTyper · %s 金鑰" % name, transient_for=parent, modal=parent is not None)
         dialog.add_buttons("取消", Gtk.ResponseType.CANCEL, "儲存並驗證", Gtk.ResponseType.OK)
         dialog.set_default_size(460, -1)
@@ -402,7 +815,7 @@ class Tray:
         if response != Gtk.ResponseType.OK or not key:
             return
         try:
-            cloud_asr.save_key(str(CONFIG_DIR / ("%s.key" % vendor)), key)
+            cloud_asr.save_key(vendor_key_path(vendor), key)
         except OSError:
             subprocess.run(["notify-send", "WhisperTyper", "無法儲存 %s 金鑰。" % name])
             return

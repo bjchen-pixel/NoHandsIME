@@ -26,6 +26,7 @@ from .output_policy import after_paste, before_paste
 from .recorder import SAMPLE_RATE, Recorder
 from .session import Session, build_reload_command, parse_wait_pid
 
+import cloud_polish  # repo-root shared (custom service 「測試」)
 import key_rejection  # repo-root shared (401/403 notice helper)
 import providers  # repo-root shared (vendor table, key format check and verification)
 import speech_gate  # repo-root shared silence gate
@@ -34,7 +35,12 @@ from text_processing import filter_asr_result  # repo-root shared rules
 HOTWORDS = os.environ.get(
     "WHISPERTYPER_HOTWORDS", "VS Code, GitHub, bug, Python, Windows, SSH, Linux, API")
 MODE_LABELS = {"raw": "原文（只轉繁體）", "clean": "本機去贅詞", "ai": "AI 整理"}
-POLISH_VENDOR_LABELS = {"groq": "Groq Qwen", "deepseek": "DeepSeek"}
+
+
+def polish_menu_label(vendor):
+    """Tray text for the AI polish mode: names the vendor from the table (Groq Qwen if unknown)."""
+    labels = {o["id"]: o["label"] for o in providers.polish_options()}
+    return "AI 整理（%s）" % labels.get(vendor, "Groq Qwen")
 
 
 class ProvidersAdapter:
@@ -49,7 +55,19 @@ class ProvidersAdapter:
         for vendor in self.app.rejected_vendors():
             verified[vendor] = False
         return {"asr": config.get_asr(), "polish": config.get_polish(),
-                "keys": config.key_status(), "verified": verified}
+                "keys": config.key_status(), "verified": verified,
+                "polish_options": providers.polish_options(), "key_options": providers.key_options(),
+                "custom": self._custom_state(), **self._local_state()}
+
+    @staticmethod
+    def _local_state():
+        models = {vendor: config.get_local_model(vendor) for vendor in providers.local_vendors()}
+        return {vendor: {"configured": bool(model), "model": model or ""} for vendor, model in models.items()}
+
+    def _custom_state(self):
+        custom = self.custom_settings()
+        custom["configured"] = bool(custom["base_url"] and custom["model"])
+        return custom
 
     def select_asr(self, engine):
         self.app._set_asr(engine)
@@ -61,8 +79,14 @@ class ProvidersAdapter:
     def validate_key(vendor, raw):
         return providers.validate_key(vendor, raw)
 
+    @staticmethod
+    def key_hint(vendor):
+        """The table's key hint for the dialog, in parentheses ("" when the vendor has none)."""
+        details = providers.key_details().get(vendor, {})
+        return "（%s）" % details["key_hint"] if details.get("key_hint") else ""
+
     def save_and_verify_key(self, vendor, raw, done):
-        name = dict(PROVIDER_NAMES).get(vendor, vendor)
+        name = {o["id"]: o["label"] for o in providers.key_options()}.get(vendor, vendor)
 
         def finished(verified, message):
             self.verified[vendor] = verified
@@ -74,7 +98,121 @@ class ProvidersAdapter:
         self.app.save_and_verify_key(vendor, raw, finished)
 
 
-PROVIDER_NAMES = (("groq", "Groq"), ("deepseek", "DeepSeek"))
+    # ---- local polish vendors (Ollama, LM Studio), for their pages ----
+    def local_models(self, vendor):
+        """{"running", "models", "model"}: what the vendor offers now plus the saved choice ("" if none).
+        Blocks for up to about a second per probe: call it off the UI thread."""
+        detected = providers.detect_local_models(vendor, opener=self.app.key_check_opener)
+        return {**detected, "model": config.get_local_model(vendor) or ""}
+
+    @staticmethod
+    def save_local_model(vendor, model):
+        """Validate and save the chosen model: (ok, message). Nothing is saved when not ok."""
+        try:
+            config.set_local_model(vendor, model)
+        except ValueError as error:
+            return False, str(error)
+        except OSError:
+            log.info("local model write failed")
+            return False, "設定寫入失敗，請確認設定資料夾可以寫入。"
+        return True, "已儲存"
+
+    def save_local_page(self, vendor, model):
+        """The local page's 「儲存」: (ok, message). Save the model, then select the vendor as polish;
+        when the save fails nothing changes."""
+        ok, message = self.save_local_model(vendor, model)
+        if not ok:
+            return False, message
+        self.select_polish(vendor)
+        return True, ""
+
+    def test_local(self, vendor, model, done):
+        """The 「測試」 button: polish one fixed sentence on a background thread, then done(ok, message)
+        (the polished sentence, or the reason). done may run on a worker thread."""
+        def run():
+            done(*cloud_polish.test_local(vendor, model, opener=self.app.key_check_opener))
+        self.app.spawn(run)
+
+    # ---- custom (OpenAI-compatible) polish service, for the custom page ----
+    @staticmethod
+    def custom_settings():
+        """{"base_url", "model", "has_key"}: what is saved ("" when unset). Never the key."""
+        base_url, model = config.get_custom_settings()
+        return {"base_url": base_url or "", "model": model or "",
+                "has_key": bool(config.get_provider_key("custom"))}
+
+    @staticmethod
+    def save_custom(base_url, model):
+        """Validate and save the address: (ok, message). Nothing is saved when not ok."""
+        try:
+            config.set_custom(base_url, model)
+        except ValueError as error:
+            return False, str(error)
+        except OSError:
+            log.info("custom settings write failed")
+            return False, "自訂設定寫入失敗，請確認設定資料夾可以寫入。"
+        return True, "已儲存"
+
+    def save_custom_key(self, raw):
+        """Save the optional key, or clear it when empty: (ok, message). Never echoes the key."""
+        key, message = providers.validate_key("custom", raw)
+        if key is None:
+            return False, message
+        try:
+            if key:
+                config.save_provider_key("custom", key)
+            else:
+                config.clear_provider_key("custom")
+        except Exception:
+            log.info("key save failed: custom")
+            return False, ("金鑰清除失敗，請到 Windows 認證管理員或設定資料夾手動刪除" if not key
+                           else "金鑰儲存失敗，請再試一次")
+        self.app._key_saved("custom")
+        return True, message
+
+    def save_custom_page(self, base_url, model, typed_key, cleared):
+        """The page's 「儲存」: (ok, message). Validate everything first, then write the key change,
+        then the address, then select custom as polish. A failure leaves everything after it untouched."""
+        action, key = providers.custom_key_action(typed_key, cleared)
+        for checked, problem in (providers.validate_custom_url(base_url), providers.validate_custom_model(model)):
+            if checked is None:
+                return False, problem
+        if action == "set":
+            checked, problem = providers.validate_key("custom", key)
+            if checked is None:
+                return False, problem
+        if action != "keep":
+            ok, message = self.save_custom_key(key or "")
+            if not ok:
+                return False, message
+        ok, message = self.save_custom(base_url, model)
+        if not ok:
+            return False, message
+        self.select_polish("custom")
+        return True, ""
+
+    def test_custom(self, base_url, key, model, done):
+        """The 「測試」 button: polish one fixed sentence on a background thread, then
+        done(ok, message) (message is the polished sentence, or the reason). key None means the
+        stored key, "" means no key. done may run on a worker thread; the key is never in a message."""
+        def run():
+            if key is None:
+                ok, message, note = cloud_polish.test_custom_stored(
+                    base_url, model, config.get_custom_settings()[0], config.get_provider_key("custom"),
+                    opener=self.app.key_check_opener)
+            else:
+                checked, problem = providers.validate_key("custom", key)
+                if checked is None:
+                    done(False, problem)
+                    return
+                ok, message = cloud_polish.test_custom(base_url, checked, model, opener=self.app.key_check_opener)
+                note = None
+            if note:
+                message += "\n" + note
+            done(ok, message)
+        self.app.spawn(run)
+
+
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 RUN_NAME = "WhisperTyper"
 
@@ -350,6 +488,9 @@ class App:
                 asr.text, mode,
                 polish=polish_setting,
                 groq_key_provider=config.get_groq_key,
+                key_for=config.get_provider_key,
+                custom_settings=config.get_custom_settings,
+                local_model=config.get_local_model,
                 key_provider=config.get_key,
                 deepseek_enabled=config.deepseek_enabled(),
                 vocab=asr.vocab,
@@ -454,7 +595,7 @@ class App:
 
         def mode_label(mode):
             if mode == "ai":  # the AI mode names the vendor it will use
-                return lambda _i: "AI 整理（%s）" % POLISH_VENDOR_LABELS.get(config.get_polish(), "Groq Qwen")
+                return lambda _i: polish_menu_label(config.get_polish())
             return MODE_LABELS[mode]
 
         def mode_item(mode):
@@ -547,7 +688,7 @@ class App:
             done(False, message)
             return
         try:
-            {"groq": config.save_groq_key, "deepseek": config.save_key}[vendor](key)
+            config.save_provider_key(vendor, key)
         except Exception:
             log.info("key save failed: %s", vendor)
             done(False, "金鑰儲存失敗，請再試一次")

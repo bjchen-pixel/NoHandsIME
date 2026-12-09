@@ -278,8 +278,16 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     let deepseekKeyCheckURL = URL(string: "http://127.0.0.1:50123/deepseek_key/check")!
     var asrSetting: String?
     var polishSetting: String?
+    /// Vendor rows for the providers window, from /health (Groq + DeepSeek until a newer server says otherwise).
+    var providerOptions = ProviderOptions.fallback
     /// Presence flags come from /health; `verified` is only what this run learned. Never the key.
     var keyInfo: [String: ProviderKeyInfo] = [:]
+    /// Saved custom-service address/model (never the key), for the radio's side text and the custom page.
+    var customState = CustomPolish.State(baseURL: "", model: "", hasKey: false)
+    var customWindow: CustomPolishWindowController?
+    /// Saved model of each local vendor (Ollama, LM Studio), from /health, for the side text and the local page.
+    var localStates: [String: LocalPolish.State] = [:]
+    var localWindow: LocalPolishWindowController?
     /// Vendors already alerted as rejected in this run; cleared when that vendor's key is saved.
     var keyRejectionAlerted = Set<String>()
     var localModelName: String?
@@ -494,14 +502,15 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
         let local = "本機 " + (localModelName.map { ($0 as NSString).lastPathComponent } ?? "Whisper")
         engineInfoItem?.title = asr == "groq" ? "辨識引擎：Groq（雲端），失敗時退回\(local)" : "辨識引擎：\(local)"
-        aiModeItem?.title = polishSetting == "deepseek" ? "AI 整理（DeepSeek）" : "AI 整理（Groq Qwen）"
-        providersWindow?.update(asr: asr, polish: polishSetting ?? "groq", keys: keyInfo)
+        aiModeItem?.title = "AI 整理（\(providerOptions.polish.label(for: polishSetting))）"
+        providersWindow?.update(asr: asr, polish: polishSetting ?? "groq", keys: keyInfo, custom: customState, locals: localStates)
     }
 
-    func postJSON(_ url: URL, _ body: [String: String], completion: @escaping (Int, [String: Any]?) -> Void) {
+    func postJSON(_ url: URL, _ body: [String: String], timeout: TimeInterval = 15,
+                  completion: @escaping (Int, [String: Any]?) -> Void) {
         var req = URLRequest(url: url)
         req.httpMethod = "POST"
-        req.timeoutInterval = 15
+        req.timeoutInterval = timeout
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try? JSONSerialization.data(withJSONObject: body)
         networkSession.dataTask(with: req) { data, response, _ in
@@ -512,48 +521,224 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     @objc func showProviders() {
-        if providersWindow == nil {
-            let window = ProvidersWindowController()
+        if providersWindow == nil || providersWindow?.options != providerOptions {
+            providersWindow?.close()
+            let window = ProvidersWindowController(options: providerOptions)
             window.onSelectASR = { [weak self] engine in self?.selectSetting(url: self?.asrURL, field: "asr", value: engine) }
-            window.onSelectPolish = { [weak self] engine in self?.selectSetting(url: self?.polishURL, field: "polish", value: engine) }
+            window.onSelectPolish = { [weak self] engine in self?.choosePolish(engine) }
+            window.onOpenCustom = { [weak self] in self?.openCustomPage() }
+            window.onOpenLocal = { [weak self] vendor in self?.openLocalPage(vendor) }
             window.onSetKey = { [weak self] vendor in self?.setKey(vendor: vendor) }
             providersWindow = window
         }
-        providersWindow?.update(asr: asrSetting ?? "groq", polish: polishSetting ?? "groq", keys: keyInfo)
+        providersWindow?.update(asr: asrSetting ?? "groq", polish: polishSetting ?? "groq", keys: keyInfo, custom: customState, locals: localStates)
         providersWindow?.display()
         checkServerHealth { _ in }  // refresh key presence; the window re-renders via refreshEngineUI
+        refreshCustomState()
+    }
+
+    /// Radio click on the polish list. Custom opens its page first unless it is already set up.
+    func choosePolish(_ engine: String) {
+        if engine == "custom", CustomPolish.choiceAction(configured: customState.configured) == .openPage {
+            // Keep the previous vendor selected until a save succeeds.
+            providersWindow?.update(asr: asrSetting ?? "groq", polish: polishSetting ?? "groq", keys: keyInfo, custom: customState, locals: localStates)
+            openCustomPage()
+            return
+        }
+        if LocalPolish.isLocal(engine),
+           LocalPolish.choiceAction(configured: localStates[engine]?.configured ?? false) == .openPage {
+            providersWindow?.update(asr: asrSetting ?? "groq", polish: polishSetting ?? "groq", keys: keyInfo, custom: customState, locals: localStates)
+            openLocalPage(engine)
+            return
+        }
+        selectSetting(url: polishURL, field: "polish", value: engine)
+    }
+
+    /// GET a JSON object from the local server; (status, json) on the main thread, (0, nil) when unreachable.
+    func getJSON(_ url: URL, timeout: TimeInterval, completion: @escaping (Int, [String: Any]?) -> Void) {
+        var request = URLRequest(url: url)
+        request.timeoutInterval = timeout
+        networkSession.dataTask(with: request) { data, response, _ in
+            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            let json = data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+            DispatchQueue.main.async { completion(status, json) }
+        }.resume()
+    }
+
+    /// The local-model page of one vendor: detection, test, and 「儲存」 (save the model, then select the vendor).
+    func openLocalPage(_ vendor: String) {
+        if let existing = localWindow, existing.vendor == vendor, existing.window?.isVisible == true { existing.display(); return }
+        localWindow?.close()
+        let base = "http://127.0.0.1:50123/local_models/" + vendor
+        let window = LocalPolishWindowController(vendor: vendor, savedModel: localStates[vendor]?.model ?? "")
+        window.onDetect = { [weak self] done in
+            // Detection asks every model about itself; allow it more than the server's per-request second.
+            self?.getJSON(URL(string: base)!, timeout: 30) { status, json in
+                done(status == 200 ? LocalPolish.Detection.parse(json) : LocalPolish.Detection.parse(nil))
+            }
+        }
+        window.onTest = { [weak self] model, done in
+            self?.postJSON(URL(string: base + "/test")!, ["model": model], timeout: 45) { status, json in
+                let outcome = CustomPolish.testOutcome(status: status, json: json)
+                done(outcome.ok, outcome.message)
+            }
+        }
+        window.onSave = { [weak self] model, done in
+            // Close the page only after the model is saved AND the switch is confirmed; a failed
+            // switch keeps the page open with the error (the model stays saved).
+            SaveFlow.run([
+                { step in
+                    self?.postJSON(URL(string: base)!, ["model": model]) { status, json in
+                        let outcome = CustomPolish.saveOutcome(status: status, json: json)
+                        if outcome.ok { self?.localStates[vendor] = LocalPolish.State(configured: true, model: model) }
+                        step(outcome.ok, outcome.message)
+                    }
+                },
+                { step in
+                    guard let self = self else { step(false, CustomPolish.unreachable); return }
+                    self.selectSetting(url: self.polishURL, field: "polish", value: vendor, completion: step)
+                },
+            ]) { ok, message in
+                self?.checkServerHealth { _ in }
+                done(ok, message)
+            }
+        }
+        localWindow = window
+        window.display()
+    }
+
+    /// GET /custom_polish: the saved address and model, for the side text and the page.
+    func refreshCustomState(then done: (() -> Void)? = nil) {
+        var request = URLRequest(url: URL(string: "http://127.0.0.1:50123/custom_polish")!)
+        request.timeoutInterval = 3
+        networkSession.dataTask(with: request) { [weak self] data, response, _ in
+            let ok = (response as? HTTPURLResponse)?.statusCode == 200
+            let json = ok ? data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } : nil
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                if json != nil { self.customState = CustomPolish.State.parse(json) }
+                self.providersWindow?.update(asr: self.asrSetting ?? "groq", polish: self.polishSetting ?? "groq",
+                                             keys: self.keyInfo, custom: self.customState, locals: self.localStates)
+                done?()
+            }
+        }.resume()
+    }
+
+    func openCustomPage() {
+        if let existing = customWindow, existing.window?.isVisible == true { existing.display(); return }
+        refreshCustomState { [weak self] in
+            guard let self = self else { return }
+            let window = CustomPolishWindowController(state: self.customState)
+            let base = "http://127.0.0.1:50123"
+            window.onTest = { [weak self] url, model, key, done in
+                var body = ["base_url": url, "model": model]
+                if let key = key { body["key"] = key }
+                // The server may wait ~15 s for the service; give it more than that.
+                self?.postJSON(URL(string: base + "/custom_polish/test")!, body, timeout: 25) { status, json in
+                    let outcome = CustomPolish.testOutcome(status: status, json: json)
+                    done(outcome.ok, outcome.message)
+                }
+            }
+            window.onSave = { [weak self] url, model, action, done in
+                self?.saveCustom(url: url, model: model, keyAction: action, done: done)
+            }
+            self.customWindow = window
+            window.display()
+        }
+    }
+
+    /// 「儲存」: validate everything first (key format, then address+model with check_only), then write
+    /// the key change, then the address, then select custom as polish vendor. A failure stops the chain,
+    /// so nothing after it changes; the message goes back to the page.
+    func saveCustom(url: String, model: String, keyAction: CustomPolish.KeyAction,
+                    done: @escaping (Bool, String) -> Void) {
+        let base = "http://127.0.0.1:50123"
+        let address = ["base_url": url, "model": model]
+        func finish() {
+            // Close the page only after the switch is confirmed; on failure it stays open with the error
+            // (address and key stay saved).
+            SaveFlow.run([
+                { step in self.refreshCustomState { step(true, "") } },
+                { step in self.selectSetting(url: self.polishURL, field: "polish", value: "custom", completion: step) },
+            ]) { ok, message in
+                self.checkServerHealth { _ in }
+                done(ok, message)
+            }
+        }
+        func writeAddress() {
+            postJSON(URL(string: base + "/custom_polish")!, address) { status, json in
+                let outcome = CustomPolish.saveOutcome(status: status, json: json)
+                if outcome.ok { finish() } else { done(false, outcome.message) }
+            }
+        }
+        func writeKey(_ raw: String) {
+            postJSON(URL(string: base + "/provider_key/custom")!, ["key": raw]) { status, json in
+                let outcome = CustomPolish.saveOutcome(status: status, json: json)
+                if outcome.ok { writeAddress() } else { done(false, outcome.message) }
+            }
+        }
+        func afterValidation() {
+            switch keyAction {
+            case .keep: writeAddress()
+            case .set(let key): writeKey(key)
+            case .clear: writeKey("")
+            }
+        }
+        func validateAddress() {
+            postJSON(URL(string: base + "/custom_polish")!, address.merging(["check_only": "1"]) { $1 }) { status, json in
+                let outcome = CustomPolish.saveOutcome(status: status, json: json)
+                if outcome.ok { afterValidation() } else { done(false, outcome.message) }
+            }
+        }
+        if case .set(let key) = keyAction {
+            postJSON(URL(string: base + "/provider_key/custom/check")!, ["key": key]) { _, json in
+                if json?["valid"] as? Bool == true { validateAddress() }
+                else { done(false, json?["message"] as? String ?? CustomPolish.unreachable) }
+            }
+        } else {
+            validateAddress()
+        }
     }
 
     /// POST one setting (asr= / polish=) and re-render; on failure the window snaps back to the old value.
-    func selectSetting(url: URL?, field: String, value: String) {
-        guard let url = url else { return }
+    func selectSetting(url: URL?, field: String, value: String, completion: ((Bool, String) -> Void)? = nil) {
+        guard let url = url else { completion?(false, "切換失敗"); return }
         postJSON(url, [field: value]) { [weak self] status, json in
             guard let self = self else { return }
             if status == 200, let applied = json?[field] as? String {
                 if field == "asr" { self.asrSetting = applied } else { self.polishSetting = applied }
                 appLog("\(field) setting changed: \(applied)")
-                let names = ["groq": field == "asr" ? "Groq 雲端辨識" : "Groq Qwen", "local": "本機辨識（不送雲端）", "deepseek": "DeepSeek"]
-                self.showHUD("下一句起：\(names[applied] ?? applied)", autoHideAfter: 1.5)
+                let name = field == "asr" ? ["groq": "Groq 雲端辨識", "local": "本機辨識（不送雲端）"][applied]
+                    : self.providerOptions.polish.first { $0.id == applied }?.label
+                self.showHUD("下一句起：\(name ?? applied)", autoHideAfter: 1.5)
+                completion?(true, "")
             } else {
-                self.showHUD("⚠️ " + (json?["error"] as? String ?? "切換失敗，辨識引擎未回應"), autoHideAfter: 2.5)
+                let message = json?["error"] as? String ?? "切換失敗，辨識引擎未回應"
+                self.showHUD("⚠️ " + message, autoHideAfter: 2.5)
+                completion?(false, message)
             }
             self.refreshEngineUI()
             // Also re-render when refreshEngineUI bailed out (older backend), so a failed click snaps back.
-            self.providersWindow?.update(asr: self.asrSetting ?? "groq", polish: self.polishSetting ?? "groq", keys: self.keyInfo)
+            self.providersWindow?.update(asr: self.asrSetting ?? "groq", polish: self.polishSetting ?? "groq", keys: self.keyInfo, custom: self.customState, locals: self.localStates)
         }
     }
 
     @objc func setKey(vendor: String) {
-        let deepseek = vendor == "deepseek"
-        let name = deepseek ? "DeepSeek" : "Groq"
-        let checkURL = deepseek ? deepseekKeyCheckURL : groqKeyCheckURL
-        let saveURL = deepseek ? deepseekKeyURL : groqKeyURL
+        let name = providerOptions.keys.first { $0.id == vendor }?.label ?? vendor
+        // Groq and DeepSeek keep their own endpoints; any other table vendor uses the generic one.
+        let checkURL: URL, saveURL: URL
+        switch vendor {
+        case "groq": (checkURL, saveURL) = (groqKeyCheckURL, groqKeyURL)
+        case "deepseek": (checkURL, saveURL) = (deepseekKeyCheckURL, deepseekKeyURL)
+        default:
+            checkURL = URL(string: "http://127.0.0.1:50123/provider_key/\(vendor)/check")!
+            saveURL = URL(string: "http://127.0.0.1:50123/provider_key/\(vendor)")!
+        }
         let alert = NSAlert()
         alert.messageText = "設定 \(name) 金鑰"
-        alert.informativeText = (deepseek ? "貼上 DeepSeek API Key。" : "貼上 Groq API Key（gsk_ 開頭、56 字元）。")
-            + "只存在這台電腦（~/.config/whispertyper/\(vendor).key，權限 600），不會顯示或寫進紀錄。貼兩次會自動修正。"
+        alert.informativeText = providerOptions.keyDialogMessage(vendor: vendor, name: name)
         let field = NSSecureTextField(frame: NSRect(x: 0, y: 26, width: 420, height: 24))
-        field.placeholderString = deepseek ? "sk-…" : "gsk_…"
+        field.placeholderString = providerOptions.keyDialogPlaceholder(vendor: vendor)
         let hint = NSTextField(labelWithString: "尚未輸入")
         hint.frame = NSRect(x: 0, y: 0, width: 420, height: 20)
         hint.textColor = .secondaryLabelColor
@@ -752,6 +937,14 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 self?.backendError = json["error"] as? String
                 self?.asrSetting = json["asr"] as? String
                 self?.polishSetting = json["polish"] as? String
+                self?.providerOptions = ProviderOptions.parse(health: json)
+                if let configured = (json["custom"] as? [String: Any])?["configured"] as? Bool,
+                   configured != self?.customState.configured {
+                    self?.refreshCustomState()
+                }
+                for vendor in LocalPolish.vendors {
+                    if let row = json[vendor] as? [String: Any] { self?.localStates[vendor] = LocalPolish.State.parse(row) }
+                }
                 if let keys = json["keys"] as? [String: [String: Any]], let me = self {
                     for (vendor, flags) in keys {
                         var info = me.keyInfo[vendor] ?? ProviderKeyInfo()
@@ -1219,7 +1412,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 let fallbackReason = rejected.contains("groq") ? "Groq 金鑰失效" : "Groq 未回應"
                 let asrLabel = asrEngine.hasPrefix("groq") ? "Groq" : (asrEngine == "local(fallback)" ? "本機（\(fallbackReason)）" : (asrEngine == "local" ? "本機" : ""))
                 let polishEngine = json["polish_engine"] as? String ?? "none"
-                let polishLabel = polishEngine.hasPrefix("groq") ? "Groq Qwen" : (polishEngine == "deepseek" ? "DeepSeek" : (polishEngine == "rules" ? "規則" : ""))
+                let polishLabel = CustomPolish.engineLabel(polishEngine) ?? (polishEngine.hasPrefix("groq") ? "Groq Qwen" : (polishEngine == "deepseek" ? "DeepSeek" : (polishEngine == "rules" ? "規則" : "")))
                 let engines = (asrLabel.isEmpty ? "" : "辨識 \(asrLabel) · ") + (polishLabel.isEmpty ? "" : "整理 \(polishLabel) · ")
                 self.latestDetail = engines + String(format: "%.2f 秒。", latency) + (warning ?? "原文與結果均已保留。")
                 self.lastSentenceItem?.title = String(format: "上一句：%.1f 秒", latency)
@@ -1251,7 +1444,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         guard !fresh.isEmpty else { return }
         keyRejectionAlerted.formUnion(fresh)
         let lines = fresh.map { vendor -> String in
-            let name = vendor == "deepseek" ? "DeepSeek" : "Groq"
+            let name = providerOptions.keys.first { $0.id == vendor }?.label ?? vendor
             let usedLocalASR = vendor == "groq" && asrEngine.hasPrefix("local")
             return "\(name) 金鑰失效，" + (usedLocalASR ? "已改用本機辨識。" : "已改用規則整理。")
         }

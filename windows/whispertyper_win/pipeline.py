@@ -14,8 +14,9 @@ import whispertyper_win  # noqa: F401  (puts repo root on sys.path)
 import cloud_asr
 import cloud_polish
 import key_rejection
+import providers
 from text_processing import (DEEPSEEK_MODEL, DEEPSEEK_REJECTED_WARNING, DEEPSEEK_PROMPT, DEEPSEEK_TIMEOUT,
-                             DEEPSEEK_URL, clean_filler_words,
+                             clean_filler_words,
                              normalize_text)
 import speech_gate
 import vocabulary
@@ -169,21 +170,15 @@ class _GroqPolisher(shared_pipeline.GroqPolisher):
 
 
 def _call_deepseek(transcript, key, opener):
-    payload = {'model': DEEPSEEK_MODEL, 'temperature': 0.1, 'max_tokens': 1024,
-               'stream': False,
-               'messages': [{'role': 'system', 'content': DEEPSEEK_PROMPT},
-                            {'role': 'user', 'content': transcript}]}
-    request = urllib.request.Request(
-        DEEPSEEK_URL, data=json.dumps(payload).encode('utf-8'),
-        headers={'Content-Type': 'application/json',
-                 'Authorization': 'Bearer ' + key})
-    with opener(request, timeout=DEEPSEEK_TIMEOUT) as response:
-        return json.loads(response.read().decode('utf-8'))['choices'][0]['message']['content'].strip()
+    return cloud_polish.openai_chat(
+        providers.provider('deepseek')['base_url'], key, DEEPSEEK_MODEL, DEEPSEEK_PROMPT, transcript,
+        timeout=DEEPSEEK_TIMEOUT, opener=opener)
 
 
 def process(transcript, mode, *, key_provider=lambda: None, deepseek_enabled=True,
-            opener=urllib.request.urlopen, polish=None, groq_key_provider=None,
-            vocab=None, already_normalized=None, info=None, log=None):
+            opener=urllib.request.urlopen, polish=None, groq_key_provider=None, key_for=None,
+            vocab=None, already_normalized=None, info=None, log=None, custom_settings=None,
+            local_model=None):
     """Return (text, warning).
 
     When called after pipeline.transcribe (with `polish` specified or
@@ -216,11 +211,13 @@ def process(transcript, mode, *, key_provider=lambda: None, deepseek_enabled=Tru
             return sent, 'DeepSeek 未回應，已改用規則整理。'
 
     provider = ('deepseek' if polish is None else polish).lower()
-    if provider == 'groq':
-        gkey = groq_key_provider or (lambda: None)
-        polishers = [_GroqPolisher(gkey, opener=opener, log=log)]
-    else:
-        polishers = [shared_pipeline.DeepSeekPolisher(clean_fn)]
+    gkey = groq_key_provider or (lambda: None)
+    polishers = shared_pipeline.build_polishers(
+        provider,
+        builders={'groq': lambda: _GroqPolisher(gkey, opener=opener, log=log),
+                  'deepseek': lambda: shared_pipeline.DeepSeekPolisher(clean_fn)},
+        key_for=key_for or (lambda vendor: None), log=log, opener=opener,
+        custom_settings=custom_settings, local_model=local_model)
 
     result = shared_pipeline.process(
         text, mode, polishers=polishers,

@@ -18,27 +18,29 @@ struct ProviderKeyInfo {
     }
 }
 
-struct ProviderVendor {
-    let id: String
-    let label: String
-}
-
 /// 「服務與金鑰…」 (docs/v2/PROVIDERS-SPEC.md). Choices apply immediately; keys are entered in a
 /// separate secure dialog owned by the app delegate, so this window never sees key text.
 final class ProvidersWindowController: NSWindowController, NSWindowDelegate {
-    static let keyVendors = [ProviderVendor(id: "groq", label: "Groq"),
-                             ProviderVendor(id: "deepseek", label: "DeepSeek")]
+    /// The vendor rows this window was built with (from the server's /health, or the fixed fallback).
+    let options: ProviderOptions
 
     var onSelectASR: ((String) -> Void)?
     var onSelectPolish: ((String) -> Void)?
     var onSetKey: ((String) -> Void)?
+    /// 「設定…」 beside the custom radio.
+    var onOpenCustom: (() -> Void)?
+    /// 「選模型…」 beside a local (Ollama, LM Studio) radio; the argument is the vendor id.
+    var onOpenLocal: ((String) -> Void)?
 
     private let asrGroq = NSButton(radioButtonWithTitle: "Groq（雲端，較準）", target: nil, action: nil)
     private let asrLocal = NSButton(radioButtonWithTitle: "本機（不送雲端）", target: nil, action: nil)
-    private let polishGroq = NSButton(radioButtonWithTitle: "Groq Qwen", target: nil, action: nil)
-    private let polishDeepSeek = NSButton(radioButtonWithTitle: "DeepSeek", target: nil, action: nil)
+    private var polishButtons: [(option: PolishOption, button: NSButton)] = []
     private let asrWarning = NSTextField(labelWithString: "")
     private let polishWarning = NSTextField(labelWithString: "")
+    /// Grey text beside the custom radio: the saved model, or 「尚未設定」.
+    private let customSide = NSTextField(labelWithString: "")
+    /// Grey text beside each local radio: the chosen model, or 「尚未選模型」.
+    private var localSides: [String: NSTextField] = [:]
     private var statusLabels: [String: NSTextField] = [:]
     private var keyButtons: [String: NSButton] = [:]
     private var envNotes: [String: NSTextField] = [:]
@@ -46,8 +48,11 @@ final class ProvidersWindowController: NSWindowController, NSWindowDelegate {
     private(set) var asr = "groq"
     private(set) var polish = "groq"
     private(set) var keys: [String: ProviderKeyInfo] = [:]
+    private(set) var custom = CustomPolish.State(baseURL: "", model: "", hasKey: false)
+    private(set) var locals: [String: LocalPolish.State] = [:]
 
-    init() {
+    init(options: ProviderOptions = .fallback) {
+        self.options = options
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 480, height: 400),
                               styleMask: [.titled, .closable], backing: .buffered, defer: false)
         window.title = "服務與金鑰"
@@ -88,8 +93,10 @@ final class ProvidersWindowController: NSWindowController, NSWindowDelegate {
             return row
         }
 
-        for (button, action) in [(asrGroq, #selector(asrChanged(_:))), (asrLocal, #selector(asrChanged(_:))),
-                                 (polishGroq, #selector(polishChanged(_:))), (polishDeepSeek, #selector(polishChanged(_:)))] {
+        polishButtons = options.polish.map { ($0, NSButton(radioButtonWithTitle: $0.label, target: nil, action: nil)) }
+        var radios = [(asrGroq, #selector(asrChanged(_:))), (asrLocal, #selector(asrChanged(_:)))]
+        radios += polishButtons.map { ($0.button, #selector(polishChanged(_:))) }
+        for (button, action) in radios {
             button.target = self
             button.action = action
         }
@@ -97,6 +104,11 @@ final class ProvidersWindowController: NSWindowController, NSWindowDelegate {
             warning.textColor = .systemOrange
             warning.font = .systemFont(ofSize: 12)
         }
+        customSide.textColor = .secondaryLabelColor
+        customSide.font = .systemFont(ofSize: 12)
+        let customSettings = NSButton(title: "設定…", target: self, action: #selector(openCustomClicked))
+        customSettings.controlSize = .small
+        customSettings.bezelStyle = .rounded
 
         root.addArrangedSubview(header("語音辨識"))
         root.addArrangedSubview(indented([asrGroq, asrWarning]))
@@ -105,13 +117,28 @@ final class ProvidersWindowController: NSWindowController, NSWindowDelegate {
 
         root.addArrangedSubview(header("AI 整理用哪一家"))
         root.addArrangedSubview(note("只在潤飾模式選「AI 整理」時使用；要不要用 AI 仍由選單的潤飾模式決定。"))
-        root.addArrangedSubview(indented([polishGroq, polishWarning]))
-        root.addArrangedSubview(indented([polishDeepSeek]))
+        for (index, entry) in polishButtons.enumerated() {
+            if entry.option.id == "custom" {
+                root.addArrangedSubview(indented([entry.button, customSide, customSettings]))
+            } else if LocalPolish.isLocal(entry.option.id) {
+                let side = NSTextField(labelWithString: "")
+                side.textColor = .secondaryLabelColor
+                side.font = .systemFont(ofSize: 12)
+                localSides[entry.option.id] = side
+                let pick = NSButton(title: LocalPolish.pickButton, target: self, action: #selector(openLocalClicked(_:)))
+                pick.controlSize = .small
+                pick.bezelStyle = .rounded
+                pick.identifier = NSUserInterfaceItemIdentifier(entry.option.id)
+                root.addArrangedSubview(indented([entry.button, side, pick]))
+            } else {
+                root.addArrangedSubview(indented(index == 0 ? [entry.button, polishWarning] : [entry.button]))
+            }
+        }
         root.setCustomSpacing(16, after: root.arrangedSubviews.last!)
 
         root.addArrangedSubview(header("金鑰"))
         root.addArrangedSubview(note("金鑰依廠商存放：Groq 一把同時給辨識與 AI 整理用。只存在這台電腦（~/.config/whispertyper/，權限 600），不會顯示或寫進紀錄。"))
-        for vendor in Self.keyVendors {
+        for vendor in options.keys {
             let name = NSTextField(labelWithString: vendor.label)
             name.widthAnchor.constraint(equalToConstant: 80).isActive = true
             let status = NSTextField(labelWithString: "尚未設定")
@@ -146,20 +173,35 @@ final class ProvidersWindowController: NSWindowController, NSWindowDelegate {
     }
 
     /// Re-render from the app's current knowledge (health response + verification results).
-    func update(asr: String, polish: String, keys: [String: ProviderKeyInfo]) {
+    func update(asr: String, polish: String, keys: [String: ProviderKeyInfo], custom: CustomPolish.State? = nil,
+                locals: [String: LocalPolish.State]? = nil) {
+        if let custom = custom { self.custom = custom }
+        if let locals = locals { self.locals = locals }
+        for (vendor, side) in localSides {
+            let state = self.locals[vendor] ?? LocalPolish.State(configured: false, model: "")
+            side.stringValue = LocalPolish.sideText(configured: state.configured, model: state.model)
+        }
+        customSide.stringValue = CustomPolish.sideText(configured: self.custom.configured, model: self.custom.model)
         self.asr = asr
         self.polish = polish
         self.keys = keys
         asrGroq.state = asr == "groq" ? .on : .off
         asrLocal.state = asr == "local" ? .on : .off
-        polishGroq.state = polish == "groq" ? .on : .off
-        polishDeepSeek.state = polish == "deepseek" ? .on : .off
         let groq = keys["groq"] ?? ProviderKeyInfo()
-        let deepseek = keys["deepseek"] ?? ProviderKeyInfo()
         asrWarning.stringValue = groq.present ? "" : "⚠ 尚未設定金鑰，會改用本機辨識"
-        polishWarning.stringValue = groq.present ? "" : "⚠ 尚未設定金鑰"
-        polishDeepSeek.title = "DeepSeek" + (deepseek.present ? "" : "　⚠ 尚未設定金鑰")
-        for vendor in Self.keyVendors {
+        for (index, entry) in polishButtons.enumerated() {
+            let present = (keys[entry.option.id] ?? ProviderKeyInfo()).present
+            entry.button.state = polish == entry.option.id ? .on : .off
+            if entry.option.id == "custom" || LocalPolish.isLocal(entry.option.id) {
+                continue  // its side text is the saved model, not a key warning
+            }
+            if index == 0 {
+                polishWarning.stringValue = entry.option.sideWarning(keyPresent: present)
+            } else {
+                entry.button.title = entry.option.rowTitle(keyPresent: present)
+            }
+        }
+        for vendor in options.keys {
             let info = keys[vendor.id] ?? ProviderKeyInfo()
             statusLabels[vendor.id]?.stringValue = info.statusText
             statusLabels[vendor.id]?.textColor = info.verified == false ? .systemRed : .labelColor
@@ -176,7 +218,7 @@ final class ProvidersWindowController: NSWindowController, NSWindowDelegate {
     }
 
     @objc private func polishChanged(_ sender: NSButton) {
-        let wanted = sender === polishDeepSeek ? "deepseek" : "groq"
+        guard let wanted = polishButtons.first(where: { $0.button === sender })?.option.id else { return }
         guard wanted != polish else { return }
         onSelectPolish?(wanted)
     }
@@ -184,6 +226,12 @@ final class ProvidersWindowController: NSWindowController, NSWindowDelegate {
     @objc private func setKeyClicked(_ sender: NSButton) {
         guard let id = sender.identifier?.rawValue else { return }
         onSetKey?(id)
+    }
+
+    @objc private func openCustomClicked() { onOpenCustom?() }
+
+    @objc private func openLocalClicked(_ sender: NSButton) {
+        if let vendor = sender.identifier?.rawValue { onOpenLocal?(vendor) }
     }
 
     @objc private func closeClicked() { close() }

@@ -24,7 +24,6 @@ def take():
     return rejected
 
 
-DISPLAY_NAMES = {"groq": "Groq", "deepseek": "DeepSeek"}
 _FALLBACKS = {"asr": "本機辨識", "polish": "規則整理"}
 
 
@@ -47,10 +46,17 @@ class KeyRejectionNotices:
             self._notified.discard(vendor)
 
 
+def display_name(vendor):
+    """The table label for a vendor id; the id itself when the table does not know it."""
+    import providers  # lazy: providers -> cloud_asr -> this module
+    entry = providers.provider(vendor)
+    return entry["label"] if entry else vendor
+
+
 def message(vendor, stage):
     """User-facing text; stage is "asr" or "polish"."""
     return "%s 金鑰失效，已改用%s。請到「服務與金鑰…」更換。" % (
-        DISPLAY_NAMES.get(vendor, vendor), _FALLBACKS[stage])
+        display_name(vendor), _FALLBACKS[stage])
 
 
 def log_line(vendor, stage):

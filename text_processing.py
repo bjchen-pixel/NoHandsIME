@@ -209,8 +209,25 @@ def asr_engine_setting():
 
 
 def polish_engine_setting():
-    """config 的 polish=deepseek|groq（預設 groq）。"""
-    return _choice("polish", ("deepseek", "groq"), "groq")
+    """config 的 polish=<表內可潤飾的服務 id>（預設 groq）。"""
+    import providers  # lazy, see provider_key_file
+    return _choice("polish", providers.polish_vendors(), "groq")
+
+
+def custom_settings():
+    """(base_url, model) of the custom OpenAI-compatible polish service from config keys custom_url and
+    custom_model; each is None when missing or invalid (a hand-edited bad value never reaches the network)."""
+    import providers  # lazy, see provider_key_file
+    values = read_config()
+    return (providers.validate_custom_url(values.get("custom_url"))[0],
+            providers.validate_custom_model(values.get("custom_model"))[0])
+
+
+def local_model(vendor):
+    """The model the user chose for a local polish vendor (Ollama, LM Studio) from its config key;
+    None when missing or invalid."""
+    import providers  # lazy, see provider_key_file
+    return providers.saved_local_model(vendor, read_config())
 
 
 def get_deepseek_key():
@@ -260,6 +277,33 @@ def get_groq_key():
     return key or None
 
 
+def get_provider_key(provider_id):
+    """Key for any table vendor: env var -> key file -> Keychain, all named by the PROVIDERS table.
+    None when unknown, keyless, or under WHISPERTYPER_NO_CLOUD. Not cached; never logged."""
+    if os.environ.get("WHISPERTYPER_NO_CLOUD") == "1":
+        return None
+    import providers  # lazy, see provider_key_file
+    entry = providers.provider(provider_id)
+    if entry is None or not entry.get("key_file"):
+        return None
+    key = os.environ.get(entry["env_var"] or "", "").strip()
+    if not key:
+        try:
+            with open(provider_key_file(provider_id), encoding="utf-8") as handle:
+                key = handle.read().strip()
+        except OSError:
+            pass
+    if not key and entry.get("keychain_service"):
+        try:
+            out = subprocess.run(["/usr/bin/security", "find-generic-password", "-a", os.environ.get("USER", ""),
+                                  "-s", entry["keychain_service"], "-w"], capture_output=True, text=True, timeout=3)
+            if out.returncode == 0:
+                key = out.stdout.strip()
+        except Exception:
+            pass
+    return key or None
+
+
 _keychain_present = {}  # service name -> bool; refreshed only at start and after a save
 
 
@@ -276,6 +320,21 @@ def refresh_keychain_presence(service):
     except Exception:
         _keychain_present[service] = False
     return _keychain_present[service]
+
+
+def delete_keychain_item(service):
+    """Delete the keychain item of a service (attributes only; the secret is never read or printed).
+    True when it is gone (deleted or never there, security exit 44); False when the delete failed.
+    No-op True under WHISPERTYPER_NO_CLOUD or without a service."""
+    if os.environ.get("WHISPERTYPER_NO_CLOUD") == "1" or not service:
+        return True
+    try:
+        done = subprocess.run(["/usr/bin/security", "delete-generic-password",
+                               "-a", os.environ.get("USER", ""), "-s", service],
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=3)
+    except Exception:
+        return False
+    return done.returncode in (0, 44)
 
 
 def key_presence(env_var, key_file, keychain_service=None):
@@ -314,14 +373,12 @@ def deepseek_clean(text, opener=urllib.request.urlopen):
     key = get_deepseek_key()
     if not key:
         return text, "找不到 DeepSeek 金鑰，已改用規則整理。"
-    payload = {"model": DEEPSEEK_MODEL, "temperature": 0.1, "max_tokens": 1024, "stream": False,
-               "messages": [{"role": "system", "content": DEEPSEEK_PROMPT},
-                            {"role": "user", "content": text}]}
-    request = urllib.request.Request(DEEPSEEK_URL, data=json.dumps(payload).encode(), headers={
-        "Content-Type": "application/json", "Authorization": "Bearer " + key})
+    import cloud_polish  # lazy: cloud_polish imports this module
+    import providers
     try:
-        with opener(request, timeout=DEEPSEEK_TIMEOUT) as response:
-            result = json.loads(response.read().decode())["choices"][0]["message"]["content"].strip()
+        result = cloud_polish.openai_chat(
+            providers.provider("deepseek")["base_url"], key, DEEPSEEK_MODEL, DEEPSEEK_PROMPT, text,
+            timeout=DEEPSEEK_TIMEOUT, opener=opener)
         problem = deepseek_problem(text, result)
         return (text, problem) if problem else (result, None)
     except urllib.error.HTTPError as error:

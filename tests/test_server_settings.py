@@ -12,6 +12,8 @@ import urllib.request
 from pathlib import Path
 from http.server import ThreadingHTTPServer
 from unittest.mock import patch
+from test_polisher_factory import FAKE
+import providers
 import text_processing
 import whisper_server as module
 
@@ -263,13 +265,29 @@ class PolishEndpointTests(SettingsServerBase):
     def test_post_polish_rejects_other_values_and_leaves_file_untouched(self):
         self.config_path.parent.mkdir(parents=True)
         self.config_path.write_text("polish=groq\n", encoding="utf-8")
-        for bad in ("openai", "", None, 1, ["deepseek"], "DeepSeek"):
+        for bad in ("nosuchvendor", "", None, 1, ["deepseek"], "DeepSeek"):
             status, data = self.request('/polish', {'polish': bad})
             self.assertEqual(status, 400)
             self.assertFalse(data['success'])
             self.assertTrue(data['error'])
         self.assertEqual(self.request('/polish', {})[0], 400)
         self.assertEqual(self.config_path.read_text(encoding="utf-8"), "polish=groq\n")
+
+    def test_post_polish_accepts_a_table_vendor_and_still_rejects_garbage(self):
+        with patch.object(providers, "PROVIDERS", providers.PROVIDERS + [FAKE]):
+            status, data = self.request('/polish', {'polish': 'fake'})
+            self.assertEqual((status, data), (200, {'success': True, 'polish': 'fake'}))
+            self.assertEqual(text_processing.polish_engine_setting(), 'fake')
+            self.assertEqual(self.request('/polish', {'polish': 'nosuchvendor'})[0], 400)
+            self.assertEqual(self.request('/polish', {'polish': 'local'})[0], 400)  # table vendor, cannot polish
+        self.assertEqual(self.request('/polish', {'polish': 'fake'})[0], 400)  # gone from the table
+
+    def test_post_polish_error_lists_the_table_vendors(self):
+        with patch.object(providers, "PROVIDERS", providers.PROVIDERS + [FAKE]):
+            status, data = self.request('/polish', {'polish': 'nosuchvendor'})
+        self.assertEqual(status, 400)
+        for vendor in ('groq', 'deepseek', 'fake'):
+            self.assertIn(vendor, data['error'])
 
 
 DS_KEY = "sk-" + "q7Zx" * 8
@@ -410,7 +428,7 @@ class NewEndpointsOriginTests(DeepseekBase):
 class HealthPolishAndKeysTests(DeepseekBase):
     def setUp(self):
         super().setUp()
-        env = {k: v for k, v in os.environ.items() if k not in ("GROQ_API_KEY", "DEEPSEEK_API_KEY")}
+        env = {k: v for k, v in os.environ.items() if k not in ("GROQ_API_KEY", "DEEPSEEK_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY", "OPENROUTER_API_KEY")}
         patcher = patch.dict(os.environ, env, clear=True)
         patcher.start()
         self.addCleanup(patcher.stop)
@@ -426,12 +444,18 @@ class HealthPolishAndKeysTests(DeepseekBase):
     def test_health_reports_key_presence_as_booleans_only(self):
         self.assertEqual(self.request('/health')[1]['keys'],
                          {'groq': {'present': False, 'from_env': False},
-                          'deepseek': {'present': False, 'from_env': False}})
+                          'deepseek': {'present': False, 'from_env': False},
+                          'openai': {'present': False, 'from_env': False},
+                          'gemini': {'present': False, 'from_env': False},
+                          'openrouter': {'present': False, 'from_env': False}})
         self.ds_key_path.write_text(DS_KEY + "\n", encoding="utf-8")
         with patch.dict(os.environ, {'GROQ_API_KEY': FAKE_KEY}):
             status, data = self.request('/health')
         self.assertEqual(data['keys'], {'groq': {'present': True, 'from_env': True},
-                                        'deepseek': {'present': True, 'from_env': False}})
+                                        'deepseek': {'present': True, 'from_env': False},
+                                        'openai': {'present': False, 'from_env': False},
+                                        'gemini': {'present': False, 'from_env': False},
+                                        'openrouter': {'present': False, 'from_env': False}})
         self.assertFalse(leaks_key(json.dumps(data, ensure_ascii=False), DS_KEY))
         self.assertFalse(leaks_key(json.dumps(data, ensure_ascii=False)))
 
@@ -485,7 +509,7 @@ class KeyEndpointUnexpectedErrorTests(DeepseekBase):
 class KeychainPresenceTests(DeepseekBase):
     def setUp(self):
         super().setUp()
-        env = {k: v for k, v in os.environ.items() if k not in ("GROQ_API_KEY", "DEEPSEEK_API_KEY")}
+        env = {k: v for k, v in os.environ.items() if k not in ("GROQ_API_KEY", "DEEPSEEK_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY", "OPENROUTER_API_KEY")}
         env["WHISPERTYPER_NO_CLOUD"] = "0"
         patcher = patch.dict(os.environ, env, clear=True)
         patcher.start()
@@ -507,7 +531,8 @@ class KeychainPresenceTests(DeepseekBase):
         with patch.object(text_processing.subprocess, 'run', run):
             module.refresh_keychain_presence()
             self.assertEqual(sorted(c[0][c[0].index("-s") + 1] for c in calls),
-                             ["DEEPSEEK_API_KEY", "GROQ_API_KEY"])
+                             ["DEEPSEEK_API_KEY", "GEMINI_API_KEY", "GROQ_API_KEY",
+                              "OPENAI_API_KEY", "OPENROUTER_API_KEY"])
             for command, kwargs in calls:
                 self.assertEqual(command[:2], ["/usr/bin/security", "find-generic-password"])
                 self.assertNotIn("-w", command)
@@ -519,7 +544,10 @@ class KeychainPresenceTests(DeepseekBase):
                 keys = self.request('/health')[1]['keys']
             self.assertEqual(len(calls), before)
         self.assertEqual(keys, {'groq': {'present': False, 'from_env': False},
-                                'deepseek': {'present': True, 'from_env': False}})
+                                'deepseek': {'present': True, 'from_env': False},
+                                'openai': {'present': False, 'from_env': False},
+                                'gemini': {'present': False, 'from_env': False},
+                                'openrouter': {'present': False, 'from_env': False}})
 
     def test_saving_a_vendor_key_refreshes_only_that_vendors_keychain_answer(self):
         run, calls = self.fake_run(set())
@@ -572,7 +600,7 @@ class SaveThenHealthRoundTripTests(SettingsServerBase):
         # KEY_DIR is the only real source; KEY_FILE is a decoy so a divergent save path
         # can never write to the real ~/.config (create=True: the name may not exist at all).
         decoy = Path(self.temp.name) / 'decoy' / 'deepseek.key'
-        env = {k: v for k, v in os.environ.items() if k not in ("GROQ_API_KEY", "DEEPSEEK_API_KEY")}
+        env = {k: v for k, v in os.environ.items() if k not in ("GROQ_API_KEY", "DEEPSEEK_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY", "OPENROUTER_API_KEY")}
         with patch.dict(os.environ, env, clear=True), \
              patch.object(text_processing, 'KEY_DIR', self.temp.name), \
              patch.object(text_processing, 'KEY_FILE', str(decoy), create=True), \
@@ -582,3 +610,140 @@ class SaveThenHealthRoundTripTests(SettingsServerBase):
             self.assertEqual(self.request('/health')[1]['keys']['deepseek'],
                              {'present': True, 'from_env': False})
             self.assertEqual((Path(self.temp.name) / 'deepseek.key').read_text(encoding="utf-8").strip(), DS_KEY)
+
+
+class HealthPolishVendorsTests(SettingsServerBase):
+    """/health lists the polish choices from the provider table so the Mac window builds its picker from it."""
+
+    def test_health_lists_polish_vendors_in_table_order_with_todays_labels(self):
+        status, data = self.request('/health')
+        self.assertEqual(data['polish_vendors'], [
+            {'id': 'groq', 'label': 'Groq Qwen', 'needs_key': True},
+            {'id': 'deepseek', 'label': 'DeepSeek', 'needs_key': True},
+            {'id': 'openai', 'label': 'OpenAI', 'needs_key': True},
+            {'id': 'gemini', 'label': 'Gemini', 'needs_key': True},
+            {'id': 'openrouter', 'label': 'OpenRouter', 'needs_key': True},
+            {'id': 'ollama', 'label': 'Ollama（本機）', 'needs_key': False},
+            {'id': 'lmstudio', 'label': 'LM Studio（本機）', 'needs_key': False},
+            {'id': 'custom', 'label': '自訂（OpenAI 相容）…', 'needs_key': False}])
+
+    def test_a_vendor_added_to_the_table_appears_in_health(self):
+        fake = {"id": "acme", "label": "Acme", "asr": False, "polish": True, "needs_key": False}
+        with patch.object(module.providers, 'PROVIDERS', module.providers.PROVIDERS + [fake]):
+            data = self.request('/health')[1]
+        self.assertEqual(data['polish_vendors'][-1], {'id': 'acme', 'label': 'Acme', 'needs_key': False})
+
+    def test_existing_health_fields_are_unchanged(self):
+        data = self.request('/health')[1]
+        for field in ('status', 'error', 'model', 'mode', 'port', 'api_version', 'asr', 'polish', 'keys'):
+            self.assertIn(field, data)
+
+
+class HealthKeyVendorsTests(SettingsServerBase):
+    """/health also lists the key rows (id + plain label), which differ from the polish labels."""
+
+    def test_health_lists_key_vendors_with_plain_labels(self):
+        self.assertEqual(self.request('/health')[1]['key_vendors'],
+                         [{'id': 'groq', 'label': 'Groq'}, {'id': 'deepseek', 'label': 'DeepSeek'},
+                          {'id': 'openai', 'label': 'OpenAI'}, {'id': 'gemini', 'label': 'Gemini'},
+                          {'id': 'openrouter', 'label': 'OpenRouter'}])
+
+
+class HealthKeyDetailsTests(SettingsServerBase):
+    """/health also carries each key row's file name, hint and placeholder from the table (Mac key dialog)."""
+
+    def test_health_lists_key_details_from_the_table(self):
+        details = self.request('/health')[1]['key_details']
+        self.assertEqual(details['groq'], {'key_file': 'groq.key', 'key_hint': 'gsk_ 開頭、56 字元',
+                                           'key_placeholder': 'gsk_…'})
+        self.assertEqual(details['deepseek']['key_file'], 'deepseek.key')
+
+    def test_a_vendor_whose_key_file_differs_from_its_id_reports_that_file(self):
+        acme = {"id": "acme", "label": "Acme", "asr": False, "polish": True, "needs_key": True,
+                "key_file": "acme-token.txt", "env_var": "ACME_KEY", "keychain_service": "ACME_KEY"}
+        with patch.object(module.providers, 'PROVIDERS', module.providers.PROVIDERS + [acme]):
+            details = self.request('/health')[1]['key_details']
+        self.assertEqual(details['acme']['key_file'], 'acme-token.txt')
+
+
+class ProviderKeyEndpointTests(DeepseekBase):
+    """/provider_key/<id>[/check]: key check and save for any table vendor, no per-vendor URL."""
+
+    def setUp(self):
+        super().setUp()
+        self.calls = []
+        self.acme = {"id": "acme", "label": "Acme", "asr": False, "polish": True, "needs_key": True,
+                     "key_file": "acme.key", "env_var": "ACME_API_KEY_FOR_TEST",
+                     "keychain_service": "ACME_API_KEY_FOR_TEST",
+                     "validate": lambda raw: ((raw.strip() or None), "ok"),
+                     "check": lambda key, opener=None: (self.calls.append(key) or True, "fine")}
+        for p in (patch.object(module.providers, 'PROVIDERS', module.providers.PROVIDERS + [self.acme]),
+                  patch.object(module, 'refresh_keychain_presence', lambda *a, **k: None)):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_check_reports_validity_offline_without_saving(self):
+        status, data = self.request('/provider_key/acme/check', {'key': 'acme-secret-1234'})
+        self.assertEqual((status, data['success'], data['valid']), (200, True, True))
+        self.assertFalse(leaks_key(json.dumps(data), 'acme-secret-1234'))
+        self.assertEqual(self.calls, [])
+        self.assertFalse((Path(self.temp.name) / 'acme.key').exists())
+        self.assertFalse(self.request('/provider_key/acme/check', {'key': ' '})[1]['valid'])
+
+    def test_save_writes_the_tables_key_file_0600_and_verifies(self):
+        status, data = self.request('/provider_key/acme', {'key': ' acme-secret-1234 '})
+        self.assertEqual((status, data['success'], data['verified']), (200, True, True))
+        saved = Path(self.temp.name) / 'acme.key'
+        self.assertEqual(saved.read_text(encoding="utf-8").strip(), 'acme-secret-1234')
+        self.assertEqual(saved.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(self.calls, ['acme-secret-1234'])
+        self.assertFalse(leaks_key(json.dumps(data), 'acme-secret-1234'))
+
+    def test_invalid_key_is_refused_and_nothing_is_written(self):
+        status, data = self.request('/provider_key/acme', {'key': ' '})
+        self.assertEqual((status, data['success']), (400, False))
+        self.assertFalse((Path(self.temp.name) / 'acme.key').exists())
+
+    def test_unknown_or_keyless_vendor_is_404(self):
+        self.assertEqual(self.request('/provider_key/nope', {'key': 'x'})[0], 404)
+        self.assertEqual(self.request('/provider_key/local/check', {'key': 'x'})[0], 404)
+        self.assertEqual(self.request('/provider_key/../x', {'key': 'x'})[0], 404)
+
+
+class ProviderKeyFileNameTests(DeepseekBase):
+    """The saved key's file name comes from the table's key_file, even when it is not "<id>.key"."""
+
+    def setUp(self):
+        super().setUp()
+        self.acme = {"id": "acme", "label": "Acme", "asr": False, "polish": True, "needs_key": True,
+                     "key_file": "acme-token.txt", "env_var": "ACME_API_KEY_FOR_TEST",
+                     "keychain_service": "ACME_API_KEY_FOR_TEST",
+                     "validate": lambda raw: ((raw.strip() or None), "ok"),
+                     "check": lambda key, opener=None: (True, "fine")}
+        for p in (patch.object(module.providers, 'PROVIDERS', module.providers.PROVIDERS + [self.acme]),
+                  patch.object(module, 'refresh_keychain_presence', lambda *a, **k: None)):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_save_uses_the_table_file_name_not_the_id(self):
+        status, data = self.request('/provider_key/acme', {'key': 'acme-secret-1234'})
+        self.assertEqual((status, data['success']), (200, True))
+        saved = Path(self.temp.name) / 'acme-token.txt'
+        self.assertEqual(saved.read_text(encoding="utf-8").strip(), 'acme-secret-1234')
+        self.assertFalse((Path(self.temp.name) / 'acme.key').exists())
+
+    def test_real_new_vendor_saves_to_its_own_file_and_is_verified_at_its_own_url(self):
+        key = "sk-or-v1-" + "0123456789abcdef" * 4
+        seen = []
+
+        def opener(request, timeout=None):
+            seen.append(request.full_url)
+            return FakeResponse()
+        with patch.object(module, 'KEY_CHECK_OPENER', opener):
+            status, data = self.request('/provider_key/openrouter', {'key': key})
+        self.assertEqual((status, data['success'], data['verified']), (200, True, True))
+        self.assertEqual((Path(self.temp.name) / 'openrouter.key').read_text(encoding="utf-8").strip(), key)
+        self.assertEqual(seen, ["https://openrouter.ai/api/v1/key"])
+        self.assertFalse(leaks_key(json.dumps(data), key))
+
+

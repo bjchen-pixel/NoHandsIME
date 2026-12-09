@@ -28,6 +28,7 @@ import cloud_asr
 import cloud_polish
 import key_rejection
 import pipeline
+import providers
 import speech_gate
 import vocabulary
 from text_processing import DEEPSEEK_REJECTED_WARNING, filter_asr_result, to_traditional
@@ -123,8 +124,17 @@ KEY_NOTICES = key_rejection.KeyRejectionNotices()
 KEY_NOTIFIED_MTIME = {}
 
 
+def _key_path(vendor):
+    """Key file of a table vendor: groq/deepseek at their historical paths, others beside groq.key."""
+    entry = providers.provider(vendor)
+    if entry is None or not entry.get("key_file"):
+        return None
+    return {"groq": GROQ_KEYFILE, "deepseek": KEYFILE}.get(
+        vendor, os.path.join(os.path.dirname(GROQ_KEYFILE), entry["key_file"]))
+
+
 def _key_mtime(vendor):
-    path = {"groq": GROQ_KEYFILE, "deepseek": KEYFILE}.get(vendor)
+    path = _key_path(vendor)
     try:
         return os.stat(path).st_mtime_ns
     except (OSError, TypeError):
@@ -147,7 +157,7 @@ def notify_key_rejected(vendor, stage):
 def key_status():
     """Booleans only. The daemon reads each key from its key file alone (no env var), so
     from_env is always False; a vendor is "rejected" until its key file changes."""
-    paths = {"groq": GROQ_KEYFILE, "deepseek": KEYFILE}
+    paths = {p["id"]: _key_path(p["id"]) for p in providers.PROVIDERS if p["needs_key"]}
     keys = {vendor: {"present": bool(cloud_asr.read_key(path)), "from_env": False}
             for vendor, path in paths.items()}
     rejected = [vendor for vendor in paths
@@ -289,7 +299,6 @@ GROQ_KEYFILE = os.path.join(HOME, ".config/voicetyper/groq.key")
 ASR_PROMPT_BUDGET = 80
 VOCAB_PATH = os.path.join(HOME, ".config/voicetyper/vocabulary.txt")
 AI_MODEL = "deepseek-chat"
-AI_URL = "https://api.deepseek.com/chat/completions"
 AI_TIMEOUT = 6
 # 與 Mac DEEPSEEK_PROMPT 完全相同
 SYSTEM_PROMPT = (
@@ -399,7 +408,109 @@ def set_mode(mode):
 
 
 def polish_provider():
-    return "deepseek" if read_conf().get("polish", "groq").lower() == "deepseek" else "groq"
+    value = read_conf().get("polish", "groq").lower()
+    return value if providers.is_valid_polish(value) else "groq"
+
+
+def vendor_key(vendor):
+    """Key for a table vendor: its key_file beside groq.key (file only, as for Groq and DeepSeek)."""
+    entry = providers.provider(vendor)
+    if entry is None or not entry.get("key_file"):
+        return None
+    return cloud_asr.read_key(os.path.join(os.path.dirname(GROQ_KEYFILE), entry["key_file"]))
+
+
+def custom_settings():
+    """(base_url, model) of the custom OpenAI-compatible polish service from the config keys custom_url
+    and custom_model; each is None when missing or invalid (a hand-edited bad value never reaches the network)."""
+    values = read_conf()
+    return (providers.validate_custom_url(values.get("custom_url"))[0],
+            providers.validate_custom_model(values.get("custom_model"))[0])
+
+
+def custom_state():
+    """{"base_url", "model", "has_key"} for the tray: "" when unset, never the key itself."""
+    base_url, model = custom_settings()
+    return {"base_url": base_url or "", "model": model or "", "has_key": bool(vendor_key("custom"))}
+
+
+def custom_command(name, payload):
+    """Socket commands custom-set / custom-test; payload is the JSON after the command name.
+    Returns {"ok", "message"} (JSON text). custom-test uses the request's "key" when present
+    ("" = no key), else the stored key. Never puts the key in a reply or in the log."""
+    try:
+        data = json.loads(payload)
+        if not isinstance(data, dict):
+            raise ValueError
+    except ValueError:
+        return json.dumps({"ok": False, "message": "請求格式不正確"}, ensure_ascii=False)
+    if name == "custom-set":
+        base_url, message = providers.validate_custom_url(data.get("base_url"))
+        model, model_message = providers.validate_custom_model(data.get("model"))
+        if base_url is None or model is None:
+            reply = {"ok": False, "message": message if base_url is None else model_message}
+        else:
+            update_conf({"custom_url": base_url, "custom_model": model})
+            reply = {"ok": True, "message": "已儲存"}
+    elif "key" in data and not isinstance(data["key"], str):
+        reply = {"ok": False, "message": "金鑰格式不正確"}
+    elif "key" not in data:
+        ok, message, note = cloud_polish.test_custom_stored(
+            data.get("base_url"), data.get("model"), custom_settings()[0], vendor_key("custom"),
+            opener=CUSTOM_TEST_OPENER)
+        reply = {"ok": ok, "message": message + ("\n" + note if note else "")}
+    else:
+        key, message = providers.validate_key("custom", data["key"])
+        if key is None:
+            reply = {"ok": False, "message": message}
+        else:
+            ok, message = cloud_polish.test_custom(data.get("base_url"), key, data.get("model"),
+                                                   opener=CUSTOM_TEST_OPENER)
+            reply = {"ok": ok, "message": message}
+    return json.dumps(reply, ensure_ascii=False)
+
+
+CUSTOM_TEST_OPENER = urllib.request.urlopen  # looked up at call time so tests can swap it
+LOCAL_DETECT_OPENER = None  # None = the no-redirect opener; tests swap it. Detection of Ollama / LM Studio
+LOCAL_TEST_OPENER = None  # same, for the local vendors' 「測試」
+
+
+def local_model(vendor):
+    """The model chosen for a local polish vendor (Ollama, LM Studio); None when unset or invalid."""
+    return providers.saved_local_model(vendor, read_conf())
+
+
+def local_vendor_status():
+    """{vendor: {"configured", "model"}} for each local polish vendor, for status-json."""
+    models = {vendor: local_model(vendor) for vendor in providers.local_vendors()}
+    return {vendor: {"configured": bool(model), "model": model or ""} for vendor, model in models.items()}
+
+
+LOCAL_COMMANDS = ("local-models ", "local-test ")  # wait on localhost services: outside the daemon lock
+
+
+def local_command(name, vendor, payload=""):
+    """Socket commands local-models <vendor>, local-set <vendor> <json>, local-test <vendor> <json>.
+    local-models returns {"running", "models", "model"}; the others {"ok", "message"} (JSON text).
+    A vendor that is not a local one reads as not running / not ok."""
+    if name == "local-models":
+        reply = {**providers.detect_local_models(vendor, opener=LOCAL_DETECT_OPENER),
+                 "model": local_model(vendor) or ""}
+        return json.dumps(reply, ensure_ascii=False)
+    try:
+        data = json.loads(payload)
+        if not isinstance(data, dict) or vendor not in providers.local_vendors():
+            raise ValueError
+    except ValueError:
+        return json.dumps({"ok": False, "message": "請求格式不正確"}, ensure_ascii=False)
+    if name == "local-set":
+        model, message = providers.validate_custom_model(data.get("model"))
+        if model is None:
+            return json.dumps({"ok": False, "message": message}, ensure_ascii=False)
+        update_conf({providers.provider(vendor)["model_key"]: model})
+        return json.dumps({"ok": True, "message": "已儲存"}, ensure_ascii=False)
+    ok, message = cloud_polish.test_local(vendor, data.get("model"), opener=LOCAL_TEST_OPENER)
+    return json.dumps({"ok": ok, "message": message}, ensure_ascii=False)
 
 
 def process_text(text, mode, normalize, vocab=None, info=None):
@@ -411,10 +522,14 @@ def process_text(text, mode, normalize, vocab=None, info=None):
     if mode == "ai" and len(text.strip()) >= 3:
         if not ai_enabled():
             disabled = "AI 潤飾已在設定中關閉，只做規則整理。"
-        elif polish_provider() == "groq":
-            polishers = [pipeline.GroqPolisher(lambda: cloud_asr.read_key(GROQ_KEYFILE), log=log)]
         else:
-            polishers = [pipeline.DeepSeekPolisher(lambda t: ai_clean(t))]
+            polishers = pipeline.build_polishers(
+                read_conf().get("polish", "groq").lower(),
+                builders={
+                    "groq": lambda: pipeline.GroqPolisher(lambda: cloud_asr.read_key(GROQ_KEYFILE), log=log),
+                    "deepseek": lambda: pipeline.DeepSeekPolisher(lambda t: ai_clean(t)),
+                },
+                key_for=vendor_key, log=log, custom_settings=custom_settings, local_model=local_model)
     result = pipeline.process(text, mode, polishers=polishers, normalize=normalize, vocab=vocab,
                               clean=clean_filler_words, disabled_warning=disabled)
     info["polish_engine"] = result.polish_engine
@@ -446,24 +561,10 @@ def ai_clean(text):
         key = ""
     if not key:
         return text, "找不到 DeepSeek 金鑰，已改用規則整理。"
-    payload = {
-        "model": AI_MODEL,
-        "temperature": 0.1,
-        "max_tokens": 1024,
-        "stream": False,
-        "messages": [
-            {"role": "system", "content": SYSTEM_PROMPT},
-            {"role": "user", "content": text},
-        ],
-    }
-    req = urllib.request.Request(
-        AI_URL,
-        data=json.dumps(payload).encode(),
-        headers={"Content-Type": "application/json", "Authorization": "Bearer " + key},
-    )
     try:
-        with urllib.request.urlopen(req, timeout=AI_TIMEOUT) as response:
-            out = json.loads(response.read().decode())["choices"][0]["message"]["content"].strip()
+        out = cloud_polish.openai_chat(
+            providers.provider("deepseek")["base_url"], key, AI_MODEL, SYSTEM_PROMPT, text,
+            timeout=AI_TIMEOUT, opener=urllib.request.urlopen)
         problem = deepseek_problem(text, out)
         return (text, problem) if problem else (out, None)
     except urllib.error.HTTPError as e:
@@ -1077,6 +1178,13 @@ class Daemon:
 
     # ---- socket ----
     def handle(self, cmd):
+        if cmd.startswith("custom-test "):
+            # Slow network call: never under the daemon lock (toggle and status stay responsive).
+            return custom_command("custom-test", cmd[len("custom-test "):])
+        if cmd.startswith(LOCAL_COMMANDS):
+            name, _, rest = cmd.partition(" ")
+            vendor, _, payload = rest.partition(" ")
+            return local_command(name, vendor, payload)
         with self.lock:
             if cmd == "toggle":
                 if self.state == "idle":
@@ -1098,15 +1206,26 @@ class Daemon:
                 return json.dumps({"state": self.state, "mode": get_mode(), "deepseek": ai_enabled(),
                                    "engine": engine, "asr": asr, "polish": polish_provider(),
                                    "groq_key": has_key, "keys": keys, "rejected": rejected,
+                                   "custom": {"configured": all(custom_settings())},
+                                   **local_vendor_status(),
                                    "last": self.last_summary})
             elif cmd.startswith("asr "):
                 if cmd[4:] not in ("groq", "local"):
                     return "error"
                 update_conf({"asr": cmd[4:]})
             elif cmd.startswith("polish "):
-                if cmd[7:] not in ("groq", "deepseek"):
+                if not providers.is_valid_polish(cmd[7:]):
                     return "error"
                 update_conf({"polish": cmd[7:]})
+            elif cmd == "custom-get":
+                return json.dumps(custom_state(), ensure_ascii=False)
+            elif cmd.startswith("local-set "):
+                _, _, rest = cmd.partition(" ")
+                vendor, _, payload = rest.partition(" ")
+                return local_command("local-set", vendor, payload)
+            elif cmd.startswith(("custom-set ", "custom-test ")):
+                name, _, payload = cmd.partition(" ")
+                return custom_command(name, payload)
             elif cmd.startswith("mode "):
                 set_mode(cmd[5:])
                 return "mode=" + get_mode()
@@ -1142,13 +1261,29 @@ class Daemon:
         s.listen(4)
         while True:
             c, _ = s.accept()
+            self.serve_connection(c)
+
+    def serve_connection(self, c):
+        """Answer one client. custom-test waits on the network, so it gets its own thread and the
+        loop returns to accept() at once; every other command is quick and runs inline."""
+        try:
+            cmd = c.recv(4096).decode().strip()
+        except Exception as e:
+            log("handle error", e)
+            c.close()
+            return
+
+        def answer():
             try:
-                cmd = c.recv(4096).decode().strip()
                 c.sendall((self.handle(cmd) or "ok").encode())
             except Exception as e:
                 log("handle error", e)
             finally:
                 c.close()
+        if cmd.startswith(("custom-test ",) + LOCAL_COMMANDS):
+            threading.Thread(target=answer, daemon=True).start()
+        else:
+            answer()
 
 
 if __name__ == "__main__":

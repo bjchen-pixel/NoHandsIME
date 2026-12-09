@@ -2,6 +2,11 @@
 
 [繁體中文](README.md) · **English** · [简体中文](README.zh-CN.md) · [日本語](README.ja.md) · [한국어](README.ko.md)
 
+> [!IMPORTANT]
+> 👉 **New here and not a programmer? Start here → [Beginner install guide (illustrated manual)](https://bjchen-pixel.github.io/NoHandsIME/)**
+>
+> You don't need to understand the code below. Open the manual and paste its ready-made text into an AI assistant (such as Claude or ChatGPT); it will install everything step by step. The manual is in Traditional Chinese — the AI assistant can translate it for you. [PDF](docs/manual/NoHandsIME-使用說明書.pdf)
+
 **Voice typing that finally works for people who live inside an input method.**
 Press a hotkey and talk → an LLM turns it into clean, natural text → the text is committed through the OS input-method framework straight into the cursor.
 It types into Chrome, VS Code and Electron apps, leaves your clipboard alone, and does not fight your IME.
@@ -17,7 +22,6 @@ macOS ✅ · Linux (GNOME / IBus) ✅ · Windows: basic · Free Groq API · Full
 
 > **Language scope today:** text clean-up and output are tuned for **Taiwanese Mandarin (Traditional Chinese)**. Simplified Chinese conversion, Japanese and Korean output are on the roadmap. The IME-based delivery described below is language-agnostic, and help adapting it to other languages is very welcome.
 
-📖 **[Illustrated user manual](https://bjchen-pixel.github.io/NoHandsIME/)** (Traditional Chinese; written for non-programmers, with copy-paste instructions for an AI assistant to install it) · [PDF](docs/manual/NoHandsIME-使用說明書.pdf)
 
 ---
 

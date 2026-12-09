@@ -4,9 +4,12 @@ All methods must be called on the Tk thread; other threads use ``UI.call``.
 """
 import ctypes
 import queue
+import threading
 import tkinter as tk
 from ctypes import wintypes
 from tkinter import simpledialog
+
+import providers
 
 user32 = ctypes.WinDLL("user32", use_last_error=True)
 user32.GetParent.argtypes = (wintypes.HWND,)
@@ -150,7 +153,6 @@ class UI:
             on_key(key.strip())
 
     # ---- 服務與金鑰 (docs/v2/PROVIDERS-SPEC.md) ----
-    KEY_VENDORS = (("groq", "Groq"), ("deepseek", "DeepSeek"))
 
     def show_providers(self, adapter):
         """adapter: state() -> {asr, polish, keys: {vendor: {present, from_env}}, verified: {vendor: bool|None}},
@@ -191,12 +193,23 @@ class UI:
         radio(self._asr_var, "local", "本機（不送雲端）", self._providers_asr)
         header("AI 整理用哪一家")
         note("只在潤飾模式選「AI 整理」時使用；要不要用 AI 仍由選單的潤飾模式決定。")
-        self._polish_groq_warn = radio(self._polish_var, "groq", "Groq Qwen", self._providers_polish)
-        self._polish_deepseek_warn = radio(self._polish_var, "deepseek", "DeepSeek", self._providers_polish)
+        state = adapter.state()  # the vendor rows come from the provider table, via the adapter
+        self._polish_options = state.get("polish_options", [])
+        self._key_options = state.get("key_options", [])
+        self._polish_warns = {o["id"]: radio(self._polish_var, o["id"], o["label"], self._providers_polish)
+                              for o in self._polish_options}
+        if "custom" in self._polish_warns:  # 「設定…」 next to the custom radio reopens its page
+            tk.Button(self._polish_warns["custom"].master, text="設定…", width=6,
+                      command=self._open_custom_page).pack(side="left")
+        for vendor in providers.local_vendors():  # 「選模型…」 next to a local radio opens its page
+            if vendor in self._polish_warns:
+                tk.Button(self._polish_warns[vendor].master, text=providers.LOCAL_PICK_BUTTON, width=8,
+                          command=lambda v=vendor: self._open_local_page(v)).pack(side="left")
         header("金鑰")
         note("金鑰依廠商存放：Groq 一把同時給辨識與 AI 整理用。存在 Windows 認證管理員，不會顯示或寫進紀錄。")
         self._key_rows = {}
-        for vendor, name in self.KEY_VENDORS:
+        for option in self._key_options:
+            vendor, name = option["id"], option["label"]
             row = tk.Frame(frame)
             row.pack(anchor="w", padx=(16, 0), pady=2, fill="x")
             tk.Label(row, text=name, font=FONT, width=9, anchor="w").pack(side="left")
@@ -236,11 +249,21 @@ class UI:
         self._syncing = False
         keys, verified = state.get("keys", {}), state.get("verified", {})
         groq = keys.get("groq", {}).get("present", False)
-        deepseek = keys.get("deepseek", {}).get("present", False)
         self._asr_warn.config(text="" if groq else "⚠ 尚未設定金鑰，會改用本機辨識")
-        self._polish_groq_warn.config(text="" if groq else "⚠ 尚未設定金鑰")
-        self._polish_deepseek_warn.config(text="" if deepseek else "⚠ 尚未設定金鑰")
-        for vendor, name in self.KEY_VENDORS:
+        for option in self._polish_options:
+            missing = option["needs_key"] and not keys.get(option["id"], {}).get("present", False)
+            self._polish_warns[option["id"]].config(text="⚠ 尚未設定金鑰" if missing else "", fg="#e65100")
+        custom = state.get("custom")
+        if custom is not None and "custom" in self._polish_warns:
+            self._polish_warns["custom"].config(
+                text=providers.custom_side_text(custom["configured"], custom["model"]), fg="#888888")
+        for vendor in providers.local_vendors():
+            local = state.get(vendor)
+            if local is not None and vendor in self._polish_warns:
+                self._polish_warns[vendor].config(
+                    text=providers.local_side_text(local["configured"], local["model"]), fg="#888888")
+        for option in self._key_options:
+            vendor, name = option["id"], option["label"]
             info = keys.get(vendor, {})
             status, button, env, row = self._key_rows[vendor]
             status.config(text=self.key_status_text(info.get("present", False), verified.get(vendor)),
@@ -258,9 +281,205 @@ class UI:
             self._providers_refresh()
 
     def _providers_polish(self):
-        if not self._syncing:
-            self._providers_adapter.select_polish(self._polish_var.get())
+        if self._syncing:
+            return
+        wanted = self._polish_var.get()
+        if wanted == "custom":
+            configured = self._providers_adapter.state()["custom"]["configured"]
+            if providers.custom_choice_action(configured) == "open_page":
+                self._providers_refresh()  # keep the previous vendor selected until a save succeeds
+                self._open_custom_page()
+                return
+        if wanted in providers.local_vendors():
+            configured = self._providers_adapter.state()[wanted]["configured"]
+            if providers.local_choice_action(configured) == "open_page":
+                self._providers_refresh()  # keep the previous vendor selected until a save succeeds
+                self._open_local_page(wanted)
+                return
+        self._providers_adapter.select_polish(wanted)
+        self._providers_refresh()
+
+    def _open_local_page(self, vendor):
+        """Local model page (Ollama, LM Studio): detection status, model dropdown, 重新偵測, 測試／儲存／取消."""
+        adapter = self._providers_adapter
+        dlg = tk.Toplevel(self._providers)
+        dlg.title(providers.local_page_title(vendor))
+        dlg.resizable(False, False)
+        dlg.transient(self._providers)
+        frame = tk.Frame(dlg, padx=20, pady=16)
+        frame.pack()
+        small = (FONT[0], 9)
+        # Tk wraps only at spaces: a narrow limit would split 「LM Studio」 across lines, so allow a wide line.
+        status = tk.Label(frame, text=providers.LOCAL_DETECTING_TEXT, font=FONT, wraplength=600,
+                          justify="left", anchor="w")
+        status.pack(anchor="w")
+        tk.Label(frame, text="模型", font=FONT).pack(anchor="w", pady=(10, 0))
+        row = tk.Frame(frame)
+        row.pack(fill="x")
+        choice = tk.StringVar()
+        menu = tk.OptionMenu(row, choice, "")
+        menu.config(width=36, font=FONT)
+        menu.pack(side="left", fill="x", expand=True)
+        redetect = tk.Button(row, text=providers.LOCAL_REDETECT_BUTTON)
+        redetect.pack(side="left", padx=(8, 0))
+        result = tk.Label(frame, text="", font=(FONT[0], 10), wraplength=440, justify="left", anchor="w")
+        result.pack(anchor="w", pady=(10, 0))
+        tk.Label(frame, text=providers.LOCAL_PRIVACY_NOTE, font=small, fg="#666666").pack(anchor="w", pady=(6, 0))
+        buttons = tk.Frame(frame)
+        buttons.pack(fill="x", pady=(12, 0))
+        save = tk.Button(buttons, text="儲存", width=8)
+        save.pack(side="right")
+        tk.Button(buttons, text="取消", width=8, command=dlg.destroy).pack(side="right", padx=8)
+        test = tk.Button(buttons, text="測試", width=8)
+        test.pack(side="right")
+        state = {"ids": [], "labels": {}, "generation": 0, "testing": False}
+
+        def selected():
+            return next((i for i, label in state["labels"].items() if label == choice.get()), None)
+
+        def update_buttons(*_):
+            ready = providers.local_can_submit(selected())
+            test.config(state="normal" if ready and not state["testing"] else "disabled")
+            save.config(state="normal" if ready else "disabled")
+
+        def show(detection, saved):
+            # Tk wraps only at spaces; a no-break space keeps 「LM Studio」 on one line.
+            status.config(text=providers.local_status_text(vendor, detection).replace('LM Studio', 'LM\u00a0Studio'))
+            redetect.config(state="disabled" if detection is None else "normal")
+            items, index = providers.local_model_items(detection["models"] if detection else [], saved)
+            state["labels"] = dict(items)
+            menu["menu"].delete(0, "end")
+            for _id, label in items:
+                menu["menu"].add_command(label=label, command=lambda l=label: (choice.set(l), update_buttons()))
+            choice.set(items[index][1] if index is not None else "")
+            menu.config(state="normal" if items else "disabled")
+            update_buttons()
+
+        def detect():
+            state["generation"] += 1
+            generation = state["generation"]
+            show(None, "")
+
+            def work():
+                found = adapter.local_models(vendor)
+
+                def apply():
+                    if dlg.winfo_exists() and generation == state["generation"]:
+                        show({"running": found["running"], "models": found["models"]}, found["model"])
+                self.call(apply)
+            threading.Thread(target=work, daemon=True).start()
+
+        def show_result(ok, message):
+            def apply():  # done() may run on a worker thread: hop to the Tk thread
+                if not result.winfo_exists():
+                    return
+                state["testing"] = False
+                test.config(text="測試")
+                update_buttons()
+                result.config(text=providers.custom_result_text(ok, message), fg="#2e7d32" if ok else "#c62828")
+            self.call(apply)
+
+        def run_test():
+            state["testing"] = True
+            test.config(state="disabled", text=providers.CUSTOM_TESTING_TEXT)
+            result.config(text="", fg="#000000")
+            adapter.test_local(vendor, selected(), show_result)
+
+        def run_save():
+            ok, message = adapter.save_local_page(vendor, selected())
+            if not ok:
+                result.config(text=providers.custom_result_text(False, message), fg="#c62828")
+                return
+            dlg.destroy()
             self._providers_refresh()
+
+        redetect.config(command=detect)
+        test.config(command=run_test)
+        save.config(command=run_save)
+        dlg.bind("<Escape>", lambda _e: dlg.destroy())
+        dlg.grab_set()
+        show(None, "")
+        detect()
+
+    def _open_custom_page(self):
+        """「自訂（OpenAI 相容）…」: address, optional key, model, 測試／儲存／取消."""
+        adapter = self._providers_adapter
+        settings = adapter.custom_settings()
+        dlg = tk.Toplevel(self._providers)
+        dlg.title("WhisperTyper · 自訂（OpenAI 相容）")
+        dlg.resizable(False, False)
+        dlg.transient(self._providers)
+        frame = tk.Frame(dlg, padx=20, pady=16)
+        frame.pack()
+        small = (FONT[0], 9)
+        tk.Label(frame, text="網址", font=FONT).pack(anchor="w")
+        url = tk.Entry(frame, width=52, font=FONT)
+        url.insert(0, settings["base_url"])
+        url.pack(fill="x")
+        tk.Label(frame, text="例：https://…/v1　" + providers.CUSTOM_URL_NOTE, font=small, fg="#666666").pack(anchor="w")
+        tk.Label(frame, text="金鑰（可留空）", font=FONT).pack(anchor="w", pady=(10, 0))
+        key_row = tk.Frame(frame)
+        key_row.pack(fill="x")
+        key = tk.Entry(key_row, show="●", width=40, font=FONT)
+        key.pack(side="left", fill="x", expand=True)
+        key_hint = tk.Label(frame, text="", font=small, fg="#666666")
+        key_hint.pack(anchor="w")
+        state = {"cleared": False}
+
+        def show_hint():
+            key_hint.config(text=providers.custom_key_placeholder(settings["has_key"], state["cleared"]))
+
+        def clear_key():
+            key.delete(0, "end")
+            state["cleared"] = True
+            show_hint()
+
+        tk.Button(key_row, text="清除金鑰", command=clear_key).pack(side="left", padx=(8, 0))
+        show_hint()
+        tk.Label(frame, text="模型", font=FONT).pack(anchor="w", pady=(10, 0))
+        model = tk.Entry(frame, width=52, font=FONT)
+        model.insert(0, settings["model"])
+        model.pack(fill="x")
+        tk.Label(frame, text="例：gpt-4o-mini / llama3", font=small, fg="#666666").pack(anchor="w")
+        result = tk.Label(frame, text="", font=(FONT[0], 10), wraplength=440, justify="left", anchor="w")
+        result.pack(anchor="w", pady=(10, 0))
+        tk.Label(frame, text=providers.CUSTOM_PRIVACY_NOTE, font=small, fg="#666666").pack(anchor="w", pady=(6, 0))
+        buttons = tk.Frame(frame)
+        buttons.pack(fill="x", pady=(12, 0))
+        save = tk.Button(buttons, text="儲存", width=8)
+        save.pack(side="right")
+        tk.Button(buttons, text="取消", width=8, command=dlg.destroy).pack(side="right", padx=8)
+        test = tk.Button(buttons, text="測試", width=8)
+        test.pack(side="right")
+
+        def show_result(ok, message):
+            # done() may run on a worker thread: hop to the Tk thread.
+            def apply():
+                if not result.winfo_exists():
+                    return
+                test.config(state="normal", text="測試")
+                result.config(text=providers.custom_result_text(ok, message), fg="#2e7d32" if ok else "#c62828")
+            self.call(apply)
+
+        def run_test():
+            test.config(state="disabled", text=providers.CUSTOM_TESTING_TEXT)
+            result.config(text="", fg="#000000")
+            adapter.test_custom(url.get(), providers.custom_test_key(key.get(), state["cleared"]),
+                                model.get(), show_result)
+
+        def run_save():
+            ok, message = adapter.save_custom_page(url.get(), model.get(), key.get(), state["cleared"])
+            if not ok:
+                result.config(text=providers.custom_result_text(False, message), fg="#c62828")
+                return
+            dlg.destroy()
+            self._providers_refresh()
+
+        test.config(command=run_test)
+        save.config(command=run_save)
+        dlg.bind("<Escape>", lambda _e: dlg.destroy())
+        dlg.grab_set()
+        url.focus_force()
 
     def _ask_vendor_key(self, vendor, name):
         adapter = self._providers_adapter
@@ -270,7 +489,7 @@ class UI:
         dlg.transient(self._providers)
         frame = tk.Frame(dlg, padx=18, pady=14)
         frame.pack()
-        hint = "（gsk_ 開頭、56 字元）" if vendor == "groq" else ""
+        hint = adapter.key_hint(vendor)
         tk.Label(frame, text="貼上 %s API Key%s，存進 Windows 認證管理員：" % (name, hint), font=FONT).pack(anchor="w")
         entry = tk.Entry(frame, show="●", width=48, font=FONT)
         entry.pack(fill="x", pady=6)

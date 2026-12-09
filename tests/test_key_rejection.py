@@ -10,6 +10,7 @@ import cloud_asr
 import cloud_polish
 import key_rejection
 import pipeline
+import providers
 import text_processing
 from unittest import mock
 
@@ -324,6 +325,24 @@ class StaleFlagGuardTests(unittest.TestCase):
             self.assertTrue(polisher.key_rejected)
             polisher.polish("今天天氣很好我們去公園走走吧", None)
         self.assertFalse(polisher.key_rejected)
+
+
+class DisplayNameFromTableTests(unittest.TestCase):
+    def test_any_table_vendor_is_named_by_its_label(self):
+        from test_polisher_factory import FAKE
+        with mock.patch.object(providers, "PROVIDERS", providers.PROVIDERS + [FAKE]):
+            self.assertEqual(key_rejection.message("fake", "polish"),
+                             "Fake 金鑰失效，已改用規則整理。請到「服務與金鑰…」更換。")
+
+    def test_groq_and_deepseek_names_are_unchanged(self):
+        self.assertEqual(key_rejection.message("groq", "asr"),
+                         "Groq 金鑰失效，已改用本機辨識。請到「服務與金鑰…」更換。")
+        self.assertEqual(key_rejection.message("deepseek", "polish"),
+                         "DeepSeek 金鑰失效，已改用規則整理。請到「服務與金鑰…」更換。")
+
+    def test_vendor_missing_from_the_table_is_named_by_its_id(self):
+        self.assertEqual(key_rejection.message("ghost", "polish"),
+                         "ghost 金鑰失效，已改用規則整理。請到「服務與金鑰…」更換。")
 
 
 if __name__ == "__main__":

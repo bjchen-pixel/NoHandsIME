@@ -47,7 +47,7 @@
 | `voice_activity.py` | Mac | Silero VAD，切掉頭尾靜音 |
 | `speech_gate.py` | Linux、Windows | 送辨識前的靜音擋門：`check_speech`（RMS < 門檻 → quiet，門檻預設 0.005，可用選填 `rms_threshold` 覆寫，Windows 傳 0.0005 因筆電麥克風陣列收音偏小；VAD 沒有人聲 → no_speech；偵測器出錯 → 放行 detector_error）與 `faster_whisper_detector`（faster-whisper 內建 onnx Silero VAD，延遲匯入）。Linux 在 `Daemon.transcribe`、Windows 在 `pipeline.transcribe(speech_detector=)` 接上。測試 `tests/test_speech_gate.py` |
 | `key_rejection.py` | 共用（Linux 安裝腳本要複製它） | 金鑰被拒絕（HTTP 401／403）的共用零件：`note`／`take`（雲端呼叫端記下、`pipeline` 取走，與連不上區分，`pipeline.transcribe`／`process` 結果的 `key_rejected` 為廠商 id）、`KeyRejectionNotices`（每家每次開程式只提醒一次，換金鑰 `reset`）、`message`／`log_line`。Mac 後端在 `/transcribe` 回應多 `key_rejected`；Linux 用 `notify-send -u critical`、換金鑰以金鑰檔 mtime 判斷；Windows 用系統匣通知。測試 `tests/test_key_rejection.py` |
-| `providers.py` | 共用（Linux 安裝腳本要複製它） | 廠商清單 `PROVIDERS`（groq／deepseek／local：能力、金鑰檔名、環境變數、鑰匙圈名稱、`validate`／`check` 函式），新增一家只要加一筆；`validate_key`／`check_key` 依清單分派；DeepSeek 金鑰格式檢查（只擋空白、貼兩次）與 `GET /models` 驗證。規格 PROVIDERS-SPEC.md。測試 `tests/test_providers.py` |
+| `providers.py` | 共用（Linux 安裝腳本要複製它） | 廠商清單 `PROVIDERS`（groq／deepseek／local：能力、金鑰檔名、環境變數、鑰匙圈名稱、`validate`／`check` 函式），新增一家只要加一筆；`validate_key`／`check_key` 依清單分派；DeepSeek 金鑰格式檢查（只擋空白、貼兩次）與 `GET /models` 驗證。規格 PROVIDERS-SPEC.md。另放「自訂（OpenAI 相容）…」頁三平台共用的判斷與用字（`custom_side_text`、`custom_choice_action`、`custom_key_action`、`custom_test_key`、`custom_result_text` 等；Mac 在 `CustomPolish.swift` 有同規則版本）與「選模型」頁的判斷與用字（`local_side_text`、`local_choice_action`、`local_status_text`、`local_model_items`、`local_can_submit`、`local_page_title`；Mac 在 `LocalPolish.swift`，用字由 `tests/test_local_page_swift_parity.py` 對照）。另有本機潤飾（Ollama、LM Studio，表內 `local_detect`／`model_key`／`polish_timeout`）：`detect_local_models`（偵測是否在跑、列出可潤飾的模型，只連表內的 localhost、不跟轉址、不帶金鑰）、`saved_local_model`、`local_vendors`；測試動作 `cloud_polish.test_local`。測試 `tests/test_providers.py`、`tests/test_custom_page_logic.py`、`tests/test_local_page_logic.py`、`tests/test_local_vendors.py`（Mac 端點 `tests/test_server_local.py`、Windows `windows/tests/test_local_models.py`、Linux `linux/tests/test_local_commands.py`）；Windows 頁面流程 `ProvidersAdapter.save_custom_page`（`windows/tests/test_custom_page_adapter.py`）；Windows 選模型頁流程 `ProvidersAdapter.save_local_page`（`windows/tests/test_local_page_adapter.py`，畫面在 `ui.py` 的 `_open_local_page`）；截圖工具 `tools/show_local_page_win.py`、`tools/show_local_page_linux.py`（假服務，五種狀態） |
 | `whisper_server.py` | Mac | Mac 的 Python 辨識後端（本機 HTTP `127.0.0.1:50123`），由 Swift App 啟動 |
 | `build.sh`、`start.sh`、`stop.sh`、`reload.sh`、`start.command`、`WhisperTyper` | Mac | 編譯 App、啟動、停止、重啟並載入程式（選單呼叫）、可雙擊的啟動檔 |
 
@@ -80,7 +80,7 @@
 
 | 項目 | 位置 |
 |---|---|
-| 選單列 App | `mac/main.swift`（熱鍵、錄音、送字、選單）、`SessionPolicy.swift`（貼上判斷、路徑）、`HotkeyPolicy.swift`、`HotkeySettingsWindow.swift`、`ProvidersWindow.swift`（「服務與金鑰…」視窗）、`ResultWindow.swift`、`IMKCommit.swift`（輸入法送字判斷）、`IMKBackend.swift`（切換輸入法、socket） |
+| 選單列 App | `mac/main.swift`（熱鍵、錄音、送字、選單）、`SessionPolicy.swift`（貼上判斷、路徑）、`HotkeyPolicy.swift`、`HotkeySettingsWindow.swift`、`ProvidersWindow.swift`（「服務與金鑰…」視窗）、`ProviderOptions.swift`（視窗的潤飾與金鑰選項，從 `/health` 的 `polish_vendors`／`key_vendors` 解析，沒有就退回 Groq／DeepSeek）、`CustomPolish.swift`（「自訂（OpenAI 相容）…」頁的判斷：旁註文字、選了要不要先開頁、金鑰保留／設定／清除、測試結果文字、伺服器回應解析；測試 `tests/CustomPolishTests.swift`）、`CustomPolishWindow.swift`（該頁視窗，只排版與顯示）、`LocalPolish.swift`（Ollama／LM Studio「選模型」頁的判斷：旁註、選了要不要先開頁、偵測狀態文字、下拉清單；測試 `tests/LocalPolishTests.swift`）、`LocalPolishWindow.swift`（該頁視窗）、`ResultWindow.swift`、`IMKCommit.swift`（輸入法送字判斷）、`IMKBackend.swift`（切換輸入法、socket） |
 | 系統輸入法 | `mac/imk/`（`WhisperTyperIMMain.swift`、`Info.plist`），`build.sh` 裝到 `~/Library/Input Methods/WhisperTyperIM.app` |
 | 辨識後端 | 根目錄 `whisper_server.py`，App 啟動時自動開，每 5 秒健康檢查（異常結束或無回應時自動重啟） |
 | 編譯／啟動 | 在專案根目錄 `./build.sh`、`./start.sh`；停止 `./stop.sh`。改完程式後最快的做法：選單「重啟並載入程式」（`reload.sh`：關掉 App 與辨識服務，`mac/` 有改才重新編譯，再打開；紀錄在 `~/Library/Logs/WhisperTyper/reload.log`）。只重開 App 不會換掉還在跑的辨識服務 |
@@ -125,7 +125,7 @@
 | Mac 送字 | `mac/IMKCommit.swift`（輸入法送字判斷）、`mac/IMKBackend.swift`、`mac/imk/`；退路 `mac/SessionPolicy.swift`（判斷）、`mac/main.swift`（貼上） |
 | Windows 送字 | `windows/whispertyper_win/output_policy.py`（判斷）、`winio.py`（貼上） |
 | Windows 狀態列／重啟 | `windows/whispertyper_win/app.py`、`windows/whispertyper_win/session.py` |
-| Linux 狀態列選單 | `linux/voicetyper-tray.py`（含「服務與金鑰…」視窗 `ProvidersWindow`）、`linux/reload.sh` |
+| Linux 狀態列選單 | `linux/voicetyper-tray.py`（含「服務與金鑰…」視窗 `ProvidersWindow`，與「自訂（OpenAI 相容）…」頁 `open_custom_page`；頁面判斷在 `custom_page_state`／`custom_test`／`custom_save`，測試 `linux/tests/test_tray_custom_page.py`；Ollama／LM Studio「選模型」頁 `open_local_page`，函式 `local_page_detect`／`local_test`／`local_save`，測試 `linux/tests/test_tray_local_page.py`）、`linux/reload.sh` |
 | 開始錄音提示音 | 規則在 `shared/RULES.md`；Linux `linux/voicetyper.py`（`ready_cue`、`wait_for_audio`）、Mac `mac/main.swift`（`startRecording`）、Windows `windows/whispertyper_win/recorder.py`（`on_first_audio`）＋`app.py`（`_play_ready_cue`） |
 | 三平台都要遵守的行為 | 先改 `shared/RULES.md`，再改各平台 |
 

@@ -4,7 +4,9 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+import providers
 import text_processing as tp
+from test_polisher_factory import FAKE
 
 
 class GroqKeyTests(unittest.TestCase):
@@ -71,6 +73,20 @@ class EngineSettingTests(unittest.TestCase):
     def test_unknown_values_fall_back_to_groq(self):
         self.config.write_text("asr=banana\npolish=\n")
         self.assertEqual(tp.asr_engine_setting(), "groq")
+        self.assertEqual(tp.polish_engine_setting(), "groq")
+
+    def test_table_polish_vendor_is_selected_from_config(self):
+        self.config.write_text("polish=fake\n")
+        with patch.object(providers, "PROVIDERS", providers.PROVIDERS + [FAKE]):
+            self.assertEqual(tp.polish_engine_setting(), "fake")
+        self.assertEqual(tp.polish_engine_setting(), "groq")  # table restored: unknown again
+
+    def test_polish_setting_is_case_insensitive(self):
+        self.config.write_text("polish=DeepSeek\n")
+        self.assertEqual(tp.polish_engine_setting(), "deepseek")
+
+    def test_non_polish_vendor_in_config_falls_back_to_groq(self):
+        self.config.write_text("polish=local\n")
         self.assertEqual(tp.polish_engine_setting(), "groq")
 
 

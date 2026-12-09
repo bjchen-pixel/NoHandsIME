@@ -4,6 +4,7 @@ from collections import namedtuple
 import cloud_asr
 import cloud_polish
 import key_rejection
+import providers
 import text_processing
 import vocabulary
 
@@ -60,6 +61,58 @@ class GroqPolisher:
         return result
 
 
+class OpenAIChatPolisher:
+    """Polishes through the OpenAI-compatible endpoint a provider-table entry describes.
+    polish() returns text, or None with `warning` set to the reason.
+    `settings`, for a vendor whose address is the user's (custom), is a zero-arg callable returning
+    (base_url, model); it is read on every call so a saved change applies to the next sentence."""
+
+    def __init__(self, entry, key_provider, log=None, opener=None, settings=None):
+        self.vendor = entry["id"]
+        self.warning = None
+        self.key_rejected = False
+        self._entry = entry
+        self._label = entry["label"]
+        self._key_provider = key_provider
+        self._log = log
+        self._opener = opener
+        self._settings = settings
+
+    @property
+    def name(self):
+        """Engine name for logs and labels: "<vendor>:<model>", read from the current settings for a
+        user-address vendor ("custom" alone when no model is saved). Never the address or a key."""
+        if self._settings is None:
+            return "%s:%s" % (self.vendor, self._entry["polish_model"])
+        model = self._settings()[1]
+        return "%s:%s" % (self.vendor, model) if model else self.vendor
+
+    def polish(self, text, vocab):
+        self.key_rejected = False
+        entry = self._entry
+        if self._settings is not None:
+            base_url, model = self._settings()
+            if not base_url or not model:
+                self.warning = ("%s 還沒選模型，已改用規則整理。" % self._label if self._entry.get("local_detect")
+                                else "自訂服務還沒設定網址或模型，已改用規則整理。")
+                return None
+            entry = {**entry, "base_url": base_url, "polish_model": model}
+        key = self._key_provider()
+        if not key and entry.get("needs_key", True):
+            self.warning = "找不到 %s 金鑰，已改用規則整理。" % self._label
+            return None
+        key_rejection.clear()
+        result = cloud_polish.chat_polish(text, key, entry, vocab=vocab,
+                                          opener=self._opener, log=self._log)
+        self.key_rejected = key_rejection.take()
+        if result is None:
+            self.warning = ("%s 金鑰失效，已改用規則整理。" if self.key_rejected
+                            else "%s 潤飾未回應，已改用規則整理。") % self._label
+            return None
+        self.warning = None
+        return result
+
+
 class DeepSeekPolisher:
     """Wraps clean_fn(text) -> (text, warning); a warning means failure."""
 
@@ -76,6 +129,32 @@ class DeepSeekPolisher:
         self.warning = warning
         self.key_rejected = warning == text_processing.DEEPSEEK_REJECTED_WARNING
         return None if warning else result
+
+
+DEFAULT_POLISH_VENDOR = "groq"
+
+
+def build_polishers(vendor, *, builders, key_for, log=None, opener=None, custom_settings=None,
+                    local_model=None):
+    """Polisher list for the chosen vendor. `builders` maps vendor id -> zero-arg callable that
+    returns the platform's own polisher (Groq, DeepSeek); any other table vendor speaking
+    openai_chat gets a generic polisher whose key comes from key_for(vendor_id).
+    The "custom" vendor takes its address from custom_settings() -> (base_url, model); without that hook
+    it behaves as unset. A local vendor (Ollama, LM Studio) has its address in the table and takes only the
+    chosen model from local_model(vendor_id) -> model or None (unset without the hook). An unknown or non-polishing vendor falls back to the default (Groq)."""
+    if not providers.is_valid_polish(vendor):
+        vendor = DEFAULT_POLISH_VENDOR
+    if vendor in builders:
+        return [builders[vendor]()]
+    entry = providers.provider(vendor)
+    if entry["polish_api"] != "openai_chat":
+        return [builders[DEFAULT_POLISH_VENDOR]()]
+    settings = None
+    if vendor == "custom":
+        settings = custom_settings or (lambda: (None, None))
+    elif entry.get("local_detect"):
+        settings = lambda: (entry["base_url"], local_model(vendor) if local_model else None)
+    return [OpenAIChatPolisher(entry, lambda: key_for(vendor), log=log, opener=opener, settings=settings)]
 
 
 def process(text, mode, *, polishers, normalize, vocab=None,

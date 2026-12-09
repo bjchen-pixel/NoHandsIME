@@ -10,7 +10,7 @@ class ProviderTableTests(unittest.TestCase):
 
     def test_table_lists_groq_deepseek_local_with_capabilities(self):
         table = self.by_id()
-        self.assertEqual(list(table), ["groq", "deepseek", "local"])
+        self.assertEqual(list(table), ["groq", "deepseek", "openai", "gemini", "openrouter", "ollama", "lmstudio", "custom", "local"])
         self.assertEqual((table["groq"]["asr"], table["groq"]["polish"]), (True, True))
         self.assertEqual((table["deepseek"]["asr"], table["deepseek"]["polish"]), (False, True))
         self.assertEqual((table["local"]["asr"], table["local"]["polish"]), (True, False))
