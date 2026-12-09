@@ -3,7 +3,7 @@
 ; into the install folder (needs internet). Per-user install, no admin rights.
 ; No API key is bundled: each user sets their own from the tray menu.
 
-#define AppVersion "1.1.0"
+#define AppVersion "1.2.0"
 #ifndef UvExe
   #error Build with build.bat (it passes the uv.exe path).
 #endif
