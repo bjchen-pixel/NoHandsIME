@@ -275,6 +275,44 @@ def run_transcribe(transcribers, prompt="", normalize=upper, **kw):
                                normalize=normalize, **kw)
 
 
+class DroppedSegmentLogTest(unittest.TestCase):
+    def test_logs_scores_once_when_a_segment_is_dropped(self):
+        t = FakeTranscriber("a", {"segments": [
+            {"text": "keep", "avg_logprob": -0.2, "no_speech_prob": 0.01, "compression_ratio": 1.1},
+            {"text": "lost words", "avg_logprob": -1.14, "no_speech_prob": 0.05, "compression_ratio": 1.5}]})
+        lines = []
+        run_transcribe([t], log=lines.append)
+        self.assertEqual(lines, ["asr segment scores | "
+                                 "[lp=-0.20 ns=0.01 cr=1.10 len=4] "
+                                 "[lp=-1.14 ns=0.05 cr=1.50 len=10]"])
+
+    def test_no_log_when_nothing_is_dropped(self):
+        t = FakeTranscriber("a", {"segments": [{"text": "ok", "avg_logprob": -0.3}]})
+        lines = []
+        run_transcribe([t], log=lines.append)
+        self.assertEqual(lines, [])
+
+    def test_no_log_when_raw_has_no_segments_list(self):
+        t = FakeTranscriber("a", {"text": "plain"})
+        lines = []
+        run_transcribe([t], log=lines.append)
+        self.assertEqual(lines, [])
+
+    def test_dropped_segments_without_a_log_function_is_fine(self):
+        t = FakeTranscriber("a", {"segments": [{"text": "x", "avg_logprob": -2.0}]})
+        self.assertEqual(run_transcribe([t]).text, "")
+
+    def test_segment_text_never_appears_in_the_log(self):
+        t = FakeTranscriber("a", {"segments": [
+            {"text": "secret dictation", "avg_logprob": -1.5},
+            {"text": "also private", "avg_logprob": -0.1}]})
+        lines = []
+        run_transcribe([t], log=lines.append)
+        self.assertEqual(len(lines), 1)
+        self.assertNotIn("secret", lines[0])
+        self.assertNotIn("private", lines[0])
+
+
 class TranscribeTest(unittest.TestCase):
     def test_winner_text_is_filtered_and_normalized(self):
         t = FakeTranscriber("a", {"segments": [

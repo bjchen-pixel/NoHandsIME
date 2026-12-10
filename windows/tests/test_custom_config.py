@@ -1,4 +1,5 @@
 """E7a: custom (OpenAI-compatible) polish settings and key storage on Windows."""
+import os
 import unittest
 from unittest import mock
 
@@ -34,6 +35,15 @@ class CustomSettingsTests(HomeTestCase):
 
 
 class CustomKeyTests(HomeTestCase):
+    def setUp(self):
+        super().setUp()
+        # run_tests.bat sets WHISPERTYPER_NO_CLOUD=1, which makes every key lookup return None;
+        # these tests read keys back, so lift it (as GroqKeyLookupTests does).
+        patcher = mock.patch.dict(os.environ)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        os.environ.pop('WHISPERTYPER_NO_CLOUD', None)
+
     def test_key_is_saved_under_the_tables_credential_name_and_read_back(self):
         ring = FakeKeyring()
         config.save_provider_key('custom', KEY, ring)

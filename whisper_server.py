@@ -393,7 +393,8 @@ class WhisperEngine:
             transcribers.append(CancelCheckedTranscriber(
                 LocalMacTranscriber(self, audio, prompt, language, vocabulary, after_groq_failure=bool(key)), check))
             asr = pipeline.transcribe(wav_path, transcribers=transcribers, prompt=cloud_prompt,
-                                      normalize=norm, corrections=vocab.corrections)
+                                      normalize=norm, corrections=vocab.corrections,
+                                      log=logger.info)
             result["asr_engine"] = asr.engine
             result["key_rejected"] = list(asr.key_rejected)
             for vendor in asr.key_rejected:

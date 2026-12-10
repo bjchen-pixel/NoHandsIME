@@ -234,7 +234,37 @@ def vocab_or_builtin(loaded):
     return vocabulary.Vocabulary(list(cloud_asr.DEFAULT_VOCABULARY), [], [], [])
 
 
-def transcribe(audio, *, transcribers, prompt, normalize, corrections=()):
+def describe_segment_scores(raw):
+    """Per-segment quality numbers for the log (never the text, only its length)."""
+    def num(v):
+        return '-' if v is None else '%.2f' % v
+    return ' '.join('[lp=%s ns=%s cr=%s len=%d]' % (
+        num(seg.get('avg_logprob')), num(seg.get('no_speech_prob')),
+        num(seg.get('compression_ratio')), len(seg.get('text') or ''))
+        for seg in (raw.get('segments') or []) if isinstance(seg, dict))
+
+
+def count_segment_stats(raw):
+    """Return (raw_segments, dropped_segments) matching text_processing.filter_asr_result."""
+    if not isinstance(raw, dict) or not isinstance(raw.get('segments'), list):
+        return 0, 0
+    segments = raw['segments']
+    dropped = 0
+    for segment in segments:
+        if any(segment.get(key) is not None and compare(segment[key], threshold)
+               for key, compare, threshold in (
+                   ('avg_logprob', lambda v, t: v < t, -1.0),
+                   ('compression_ratio', lambda v, t: v > t, 2.4),
+                   ('no_speech_prob', lambda v, t: v > t, 0.6))):
+            dropped += 1
+            continue
+        seg_text = segment.get('text', '')
+        if '\ufffd' in seg_text or any(ord(c) < 32 and c not in '\n\r\t' for c in seg_text):
+            dropped += 1
+    return len(segments), dropped
+
+
+def transcribe(audio, *, transcribers, prompt, normalize, corrections=(), log=None):
     failed = False
     rejected = []
     for transcriber in transcribers:
@@ -256,5 +286,7 @@ def transcribe(audio, *, transcribers, prompt, normalize, corrections=()):
         applied = []
         if corrections:
             text, applied = vocabulary.apply_corrections(text, corrections)
+        if log and count_segment_stats(raw)[1]:
+            log("asr segment scores | " + describe_segment_scores(raw))
         return TranscribeResult(text, transcriber.name, failed, applied, raw, tuple(rejected))
     return TranscribeResult("", None, failed, [], None, tuple(rejected))

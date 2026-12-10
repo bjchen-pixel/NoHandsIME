@@ -9,8 +9,8 @@
 
 | 路線 | 送字方式 | 誰在用 |
 |---|---|---|
-| **新路線**（2026-12-05 總綱） | 交給**系統輸入法**送字：輸入框在哪裡由系統決定，我們不判斷 | Linux（IBus，S8 已部署）、Mac（自製 Input Method Kit 輸入法，2026-12-05 實測通過） |
-| **舊路線**（第一版到第二版前期） | 自己用**無障礙資訊**找輸入框、判斷能不能打字，再**模擬貼上快捷鍵** | Windows（UI Automation＋Ctrl+V）；Mac 只在系統輸入法走不通時當退路 |
+| **新路線**（2026-12-05 總綱） | 交給**系統輸入法**送字：輸入框在哪裡由系統決定，我們不判斷 | Linux（IBus，S8 已部署）、Mac（自製 Input Method Kit 輸入法，2026-12-05 實測通過）、Windows（自製 TSF 文字服務，2026-12-10 接上，PLAN S10） |
+| **舊路線**（第一版到第二版前期） | 自己用**無障礙資訊**找輸入框、判斷能不能打字，再**模擬貼上快捷鍵** | Linux、Mac 只在系統輸入法走不通時當退路；Windows 2026-12-10 起整條拿掉 |
 
 舊路線的問題：Chromium／Electron 系程式（Brave、Chrome、antigravity-ide、VS Code）的無障礙資訊常常查不到輸入框，只能退回「複製＋提示視窗」，要使用者自己貼。Linux 統計 178 次成功、19 次退回，退回的全是這類程式。Mac 也遇過同類問題（commit `55f762d` 為瀏覽器另外開啟無障礙支援）。模擬按鍵和讀其他程式的無障礙資訊，也都是系統安全機制會管的權限。
 
@@ -26,12 +26,12 @@
 | 潤飾 | **Groq Qwen 3.8-27B**（`cloud_polish.py`），失敗退回規則整理 | 同 Linux | **DeepSeek**（`pipeline.py`），第一版規則 |
 | 詞彙檔 | `~/.config/voicetyper/vocabulary.txt`（`vocabulary.py`） | `~/.config/whispertyper/vocabulary.txt`＋Swift 選單詞彙 | 無 |
 | 簡繁轉換 | `s2tw`（只轉字） | `s2twp`（共用 `text_processing.py`，會把「權限」改成「許可權」） | `s2twp` |
-| **送字** | **IBus 臨時切到自己的引擎 → `commit_text` → 切回原引擎（新酷音）** | **TIS 臨時切到自製輸入法 WhisperTyperIM → `insertText` → 切回原輸入法（注音或 ABC）** | UIA 查焦點（`output_policy.py`）→ 剪貼簿 → `SendInput` Ctrl+V（TSF 輸入法 2026-12-08 驗證通過、尚未接上，見下方〈Windows〉） |
-| 密碼欄 | 輸入框宣告的用途是密碼／PIN → 不送字，改跳提示視窗 | 切換前、拿到輸入框後各查一次「安全輸入」，是就不送字、不貼上，改跳結果視窗（查不到也當成密碼欄） | UIA 判斷 → 不貼 |
-| 退路 | IBus 不在、引擎拿不到焦點 → 舊的 AT-SPI＋ydotool 貼上 → 再不行就複製＋zenity 視窗 | 輸入法不在、拿不到輸入框 → 舊的 AX＋Cmd+V → 再不行就複製＋結果視窗 | 複製＋結果視窗 |
-| 需要的權限 | 無特殊權限（IBus 本來就是使用者的輸入法框架） | 輔助使用（熱鍵 CGEventTap 與退路仍要）；輸入法要在「系統設定 → 鍵盤 → 輸入方式」加入一次 | 無；但送不進以系統管理員身分執行的視窗（UIPI） |
+| **送字** | **IBus 臨時切到自己的引擎 → `commit_text` → 切回原引擎（新酷音）** | **TIS 臨時切到自製輸入法 WhisperTyperIM → `insertText` → 切回原輸入法（注音或 ABC）** | **語音類 TSF 文字服務（跟使用者的輸入法並存、不切換）→ 用前景程式的 pid 找通道 → edit session 插在游標處**（`tsf_client.py`、`windows/tsf/`，見下方〈Windows〉） |
+| 密碼欄 | 輸入框宣告的用途是密碼／PIN → 不送字，改跳提示視窗 | 切換前、拿到輸入框後各查一次「安全輸入」，是就不送字、不貼上，改跳結果視窗（查不到也當成密碼欄） | 欄位 input scope 是密碼／PIN／私密（`IS_PRIVATE`）→ 不送字，複製＋結果視窗（Chrome 無痕視窗也因此不送） |
+| 退路 | IBus 不在、引擎拿不到焦點 → 舊的 AT-SPI＋ydotool 貼上 → 再不行就複製＋zenity 視窗 | 輸入法不在、拿不到輸入框 → 舊的 AX＋Cmd+V → 再不行就複製＋結果視窗 | 通道不在、沒焦點、權限較高的程式、逾時 → 直接複製＋結果視窗（不模擬貼上） |
+| 需要的權限 | 無特殊權限（IBus 本來就是使用者的輸入法框架） | 輔助使用（熱鍵 CGEventTap 與退路仍要）；輸入法要在「系統設定 → 鍵盤 → 輸入方式」加入一次 | 安裝時一次系統管理員權限（註冊輸入法，寫 HKLM）；送不進以系統管理員身分執行的程式（通道有高完整性標籤） |
 
-[shared/RULES.md](../shared/RULES.md)〈送出行為〉寫的是舊路線的規則，Windows 仍照它做；Linux、Mac 只在系統輸入法走不通時才照它做（該檔已加註）。
+[shared/RULES.md](../shared/RULES.md)〈送出行為〉寫的是舊路線的規則，Linux、Mac 只在系統輸入法走不通時才照它做；Windows 2026-12-10 起不再模擬貼上（該檔已加註）。
 
 ## Linux 新架構怎麼運作（要移植的是「做法」，不是程式碼）
 
@@ -118,9 +118,11 @@
 - 簡繁轉換 `s2twp` → `s2tw`（Linux 2026-11-14 改的，理由見 PLAN〈目前進度〉）。改共用的 `text_processing.py` 也會影響 Windows。
 - 確認後端已經用 Groq **large-v3**（`git pull` 後重啟後端）。
 
-## Windows：TSF 輸入法驗證通過（2026-12-08）
+## Windows：TSF 輸入法（2026-12-08 驗證、2026-12-10 接進主程式）
 
-驗證程式在 [windows/tsf_spike/](../windows/tsf_spike/)（C++，**還沒接進主程式**）。做了兩種 TSF 文字服務，用本機通道（named pipe `\\.\pipe\WhisperTyperTip-<pid>-<tid>`）把文字交給前景程式裡的那一份，再由它用 edit session（`ITfInsertAtSelection`）插在游標處。
+> **2026-12-10 已接上**（PLAN 切片 S10）：正式版在 [windows/tsf/](../windows/tsf/)（協定、建置、註冊與雷區見該目錄 README），主程式由 `windows/whispertyper_win/tsf_client.py` 送字，UIA＋Ctrl+V 已拿掉，走不通直接複製＋結果視窗。安裝檔打包時編譯、安裝時一次 UAC 註冊。下面保留 2026-12-08 的驗證紀錄。
+
+驗證程式在 [windows/tsf_spike/](../windows/tsf_spike/)（C++，只供驗證）。做了兩種 TSF 文字服務，用本機通道（named pipe `\\.\pipe\WhisperTyperTip-<pid>-<tid>`）把文字交給前景程式裡的那一份，再由它用 edit session（`ITfInsertAtSelection`）插在游標處。
 
 | 項目 | 鍵盤類（像 Mac：臨時切過去再切回） | **語音類（`GUID_TFCAT_TIP_SPEECH`，不切換）** |
 |---|---|---|
@@ -135,12 +137,12 @@
 
 驗證時發現的事：
 
-- **TSF 不擋密碼框**：Chrome 的 `<input type=password>` 也照樣插進去。目前決定先不處理（很少用）；正式版要處理的話，是讀欄位的 input scope（`GUID_PROP_INPUTSCOPE`，`IS_PASSWORD` 等），標成密碼就不送。
+- **TSF 不擋密碼框**：Chrome 的 `<input type=password>` 也照樣插進去。正式版（2026-12-10）讀欄位的 input scope 擋下：Chrome 對密碼框只回報 `IS_PRIVATE`（61），無痕視窗的每個欄位也一樣，所以 61 一律拒收。
 - **處理 TSF 的執行緒不一定是視窗的執行緒**：新版記事本的前景視窗執行緒是 35652，TSF 卻在 20092。所以通道名稱要帶 pid，用「前景程式的 pid」找，不能只靠視窗的執行緒 id。
 - 註冊要系統管理員權限（`regsvr32`，寫 HKLM）；DLL 會被載入到每個打字的程式裡，**已載入時檔案被鎖住**，更新要換檔名重新註冊，或請使用者重開那些程式。
 - 只做了 64 位元；32 位元的程式要另外編一份 32 位元 DLL。以系統管理員身分執行的程式、Store（AppContainer）程式還沒測。
 
-下一步（正式版切片，還沒開始）：主程式改由這條通道送字，取代 UIA＋Ctrl+V；通道找不到或送失敗，就退回現在的「剪貼簿＋通知」。安裝程式要負責註冊與移除。
+正式版切片 S10（2026-12-10）：主程式改由這條通道送字、取代 UIA＋Ctrl+V，通道找不到或送失敗就複製＋結果視窗；安裝程式負責註冊與移除。
 
 ## 自動啟動與自動恢復（三平台共用規則，2026-12-05）
 

@@ -73,6 +73,7 @@ def groq_transcribe(wav_path, key, prompt=None, model=DEFAULT_MODEL, language="z
             log("groq asr failed: " + reason)
         return None
 
+    opener = keyed_opener(opener)
     if not key:
         return fail("no key")
     if wav_bytes is not None:

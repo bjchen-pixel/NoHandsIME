@@ -62,6 +62,10 @@ def audio_to_wav_bytes(audio, sample_rate=16000):
     return buffer.getvalue()
 
 
+describe_segment_scores = shared_pipeline.describe_segment_scores
+count_segment_stats = shared_pipeline.count_segment_stats
+
+
 class LocalWhisperTranscriber:
     """Wraps faster-whisper decoding into an unfiltered segments dict for shared transcribe()."""
 
@@ -80,26 +84,6 @@ class LocalWhisperTranscriber:
              'compression_ratio': s.compression_ratio, 'no_speech_prob': s.no_speech_prob}
             for s in segments
         ]}
-
-
-def count_segment_stats(raw):
-    """Return (raw_segments, dropped_segments) matching text_processing.filter_asr_result."""
-    if not isinstance(raw, dict) or not isinstance(raw.get('segments'), list):
-        return 0, 0
-    segments = raw['segments']
-    dropped = 0
-    for segment in segments:
-        if any(segment.get(key) is not None and compare(segment[key], threshold)
-               for key, compare, threshold in (
-                   ('avg_logprob', lambda v, t: v < t, -1.0),
-                   ('compression_ratio', lambda v, t: v > t, 2.4),
-                   ('no_speech_prob', lambda v, t: v > t, 0.6))):
-            dropped += 1
-            continue
-        seg_text = segment.get('text', '')
-        if '\ufffd' in seg_text or any(ord(c) < 32 and c not in '\n\r\t' for c in seg_text):
-            dropped += 1
-    return len(segments), dropped
 
 
 # Laptop mic arrays record real speech near RMS 0.002, far below the Linux-calibrated 0.005.
@@ -136,7 +120,7 @@ def transcribe(audio, *, asr='groq', groq_key=None, local_decode, vocab_path=Non
             if vocab.keep_words else normalize_text)
     result = shared_pipeline.transcribe(
         audio, transcribers=transcribers, prompt=prompt,
-        normalize=norm, corrections=vocab.corrections)
+        normalize=norm, corrections=vocab.corrections, log=log)
     raw_segments, dropped_segments = count_segment_stats(result.raw)
     return WinTranscribeResult(
         result.text, result.engine, result.fallback,

@@ -18,11 +18,10 @@ import time
 import urllib.request
 from ctypes import wintypes
 
-from . import config, gpu, pipeline, winio
+from . import config, gpu, pipeline, tsf_client, winio
 
 gpu.register_cuda_dlls()  # before anything imports ctranslate2
 from .hotkey_policy import RightAltPolicy
-from .output_policy import after_paste, before_paste
 from .recorder import SAMPLE_RATE, Recorder
 from .session import Session, build_reload_command, parse_wait_pid
 
@@ -524,28 +523,24 @@ class App:
             self._refresh_tray()
 
     def output(self, text, warning):
+        try:
+            outcome = tsf_client.deliver(text)
+        except Exception:
+            log.exception("tsf deliver crashed")
+            outcome = tsf_client.Outcome("window", "系統輸入法送字失敗", "exception")
+        if outcome.action == "done":
+            log.info("tsf -> done | %s", outcome.detail)
+            if warning and self._should_warn(warning):
+                title = ("已貼上中文（翻譯失敗）" if translation.FAILED_WARNING in warning
+                         else "已貼上（規則整理）")
+                self.notify(title, warning)
+            return
+        reason = outcome.reason
         copied = winio.set_clipboard(text)
-        if copied:
-            time.sleep(0.15)
-        # Observe the destination after clipboard publication, immediately
-        # before dispatch; never reactivate a previous window.
-        focus = winio.probe_focus()
-        action, reason = before_paste(focus)
-        log.info("focus=%s -> %s | copied=%s %s", focus, action, copied, winio.describe_focus())
-        if action == "paste" and copied:
-            sent = winio.send_ctrl_v()
-            log.info("ctrl+v sent=%s", sent)
-            action, reason = after_paste(sent)
-        elif action == "paste":
-            action, reason = "window", "無法寫入剪貼簿"
-        if action == "window":
-            if not copied:
-                reason += "（剪貼簿也寫入失敗，請在視窗內手動複製）"
-            self.ui.call(self.ui.show_result, text, reason, warning)
-        elif warning and self._should_warn(warning):
-            title = ("已貼上中文（翻譯失敗）" if translation.FAILED_WARNING in warning
-                     else "已貼上（規則整理）")
-            self.notify(title, warning)
+        log.info("tsf -> window reason=%s | %s copied=%s", outcome.reason, outcome.detail, copied)
+        if not copied:
+            reason += "（剪貼簿也寫入失敗，請在視窗內手動複製）"
+        self.ui.call(self.ui.show_result, text, reason, warning)
 
     # Setup states (no key / DeepSeek off) would repeat on every utterance:
     # tell the user once per run. Transient failures (timeout, odd result) always show.

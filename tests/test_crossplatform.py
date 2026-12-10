@@ -12,14 +12,13 @@ sys.path.insert(0, str(ROOT / "linux"))
 sys.path.insert(0, str(ROOT / "windows"))
 import voicetyper as linux
 import text_processing as shared
-from whispertyper_win import output_policy, pipeline
+from whispertyper_win import pipeline
 
 
 class CrossPlatformTests(unittest.TestCase):
     def test_common_delivery_cases(self):
         for case in json.loads((ROOT / "shared/DELIVERY_CASES.json").read_text()):
             self.assertEqual(linux.delivery_action(case["focus"]) == "paste_verified", case["paste"], case)
-            self.assertEqual(output_policy.before_paste(case["focus"]).action == "paste", case["paste"], case)
 
     def test_ai_prompt_and_limits_are_identical(self):
         self.assertEqual(linux.SYSTEM_PROMPT, shared.DEEPSEEK_PROMPT)

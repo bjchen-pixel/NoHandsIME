@@ -1,12 +1,19 @@
 ﻿; WhisperTyper Windows installer (Inno Setup 6). Build with build.bat.
 ; Ships the source + uv.exe; setup.bat then downloads Python 3.12 and the packages
-; into the install folder (needs internet). Per-user install, no admin rights.
+; into the install folder (needs internet). Per-user install; one UAC prompt registers the
+; TSF text service (system input method that types the text), another only if VC++ is too old.
 ; No API key is bundled: each user sets their own from the tray menu.
 
-#define AppVersion "1.3.0"
+#define AppVersion "1.4.0"
 #ifndef UvExe
   #error Build with build.bat (it passes the uv.exe path).
 #endif
+#ifndef TipDll
+  #error Build with build.bat (it builds the TSF text service DLL).
+#endif
+; The DLL name carries the version: a DLL loaded in running apps is locked, so an upgrade
+; installs beside the old file, registers the new one and deletes the old one when it can.
+#define TipName "WhisperTyperTip-" + AppVersion + ".dll"
 
 [Setup]
 AppId={{8131DAF7-6E67-4144-8D53-94D87082F8D2}
@@ -65,6 +72,7 @@ Source: "..\README.md"; DestDir: "{app}\windows"; Flags: ignoreversion
 Source: "..\whispertyper_win\*.py"; DestDir: "{app}\windows\whispertyper_win"; Flags: ignoreversion
 Source: "{#UvExe}"; DestDir: "{app}\windows"; DestName: "uv.exe"; Flags: ignoreversion
 Source: "build\WhisperTyper.ico"; DestDir: "{app}\windows"; Flags: ignoreversion
+Source: "{#TipDll}"; DestDir: "{app}\windows\tsf"; DestName: "{#TipName}"; Flags: ignoreversion
 ; Microsoft Visual C++ 2015-2022 Redistributable (x64), downloaded and signature-checked by build.bat.
 ; Current ctranslate2/onnxruntime wheels crash (access violation in MSVCP140.dll) on runtimes older
 ; than 14.40, so it is installed only when the system copy is older (one UAC prompt).
@@ -80,6 +88,10 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 
 [Run]
 Filename: "{app}\windows\start.bat"; WorkingDir: "{app}\windows"; Description: "立即啟動 WhisperTyper"; Flags: postinstall nowait runminimized skipifsilent; Check: SetupSucceeded
+
+[InstallDelete]
+; Files removed from the app in later versions (an upgrade leaves old files behind otherwise).
+Type: files; Name: "{app}\windows\whispertyper_win\output_policy.py"
 
 [UninstallDelete]
 ; Downloaded Python, packages, cache: everything setup.bat created under {app}.
@@ -112,6 +124,58 @@ begin
         Exit;
       end;
     end;
+end;
+
+function TipPath: String;
+begin
+  Result := ExpandConstant('{app}\windows\tsf\{#TipName}');
+end;
+
+{ regsvr32 needs administrator rights (TSF registration is machine-wide): one UAC prompt. }
+function RunRegsvr32(const Args: String): Boolean;
+var
+  ResultCode: Integer;
+begin
+  Result := ShellExec('runas', ExpandConstant('{sys}\regsvr32.exe'), Args, '', SW_HIDE,
+                      ewWaitUntilTerminated, ResultCode) and (ResultCode = 0);
+end;
+
+{ Old versions of the DLL: deleted now if no app has them loaded, otherwise on a later install. }
+procedure DeleteOldTips;
+var
+  FindRec: TFindRec;
+  Dir: String;
+begin
+  Dir := ExpandConstant('{app}\windows\tsf\');
+  if FindFirst(Dir + 'WhisperTyperTip-*.dll', FindRec) then
+  try
+    repeat
+      if CompareText(FindRec.Name, '{#TipName}') <> 0 then
+        DeleteFile(Dir + FindRec.Name);
+    until not FindNext(FindRec);
+  finally
+    FindClose(FindRec);
+  end;
+end;
+
+procedure RegisterTip;
+begin
+  WizardForm.StatusLabel.Caption := '正在註冊 WhisperTyper 輸入法（會詢問系統管理員權限）……';
+  if RunRegsvr32('/s "' + TipPath + '"') then
+  begin
+    DeleteOldTips;
+    Exit;
+  end;
+  MsgBox('WhisperTyper 輸入法沒有註冊成功。' + #13#10 +
+    '語音輸入仍可使用，但文字不會自動打進輸入框，而是放在剪貼簿並跳出視窗，需要手動按 Ctrl+V。' + #13#10 +
+    '要自動輸入，請重新執行這個安裝程式，並在詢問系統管理員權限時按「是」。', mbInformation, MB_OK);
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+begin
+  { Unregister before the files go. Apps that already loaded the DLL keep it until they close. }
+  if (CurUninstallStep = usUninstall) and FileExists(TipPath) then
+    RunRegsvr32('/s /u "' + TipPath + '"');
 end;
 
 { True when System32's VC++ runtime is missing or older than 14.40. }
@@ -153,6 +217,7 @@ begin
   if CurStep <> ssPostInstall then
     Exit;
   InstallVCRedist;
+  RegisterTip;
   WizardForm.StatusLabel.Caption := '正在下載並安裝語音辨識元件（需要網路，約數分鐘；有 NVIDIA 顯示卡會多下載約 2 GB）……';
   SetupOk := Exec(ExpandConstant('{cmd}'),
     '/c ""' + ExpandConstant('{app}\windows\setup.bat') + '" /installer"',

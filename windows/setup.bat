@@ -38,6 +38,15 @@ if not defined NVSMI (
         echo gpu install ok >> "%LOG%"
     )
 )
+rem Dev checkout only (the installer registers the TSF text service itself): remind when it is missing.
+if not exist "%~dp0uv.exe" (
+    reg query "HKCR\CLSID\{F457ED4C-3091-41C9-8A4F-F04C15C38EF5}\InprocServer32" >nul 2>nul
+    if errorlevel 1 (
+        echo.
+        echo 提醒：WhisperTyper 輸入法還沒註冊，講完的文字會改放剪貼簿並跳出視窗。
+        echo 要自動打進輸入框，請照 README〈開發〉用 tsf\build.bat 編譯、tsf\register.ps1 註冊。
+    )
+)
 echo.
 echo 安裝完成。執行 start.bat 啟動（第一次會下載辨識模型：顯示卡 1.6 GB／CPU 480 MB）。
 exit /b 0

@@ -23,8 +23,6 @@ def _load_app_module_portable():
     fake_winio.send_mask_then_release = lambda vk: None
     fake_winio.describe_focus = lambda: 'test_window'
     fake_winio.set_clipboard = lambda text: True
-    fake_winio.probe_focus = lambda: types.SimpleNamespace(editable=True, elevated=False, password=False)
-    fake_winio.send_ctrl_v = lambda: True
 
     fake_ui_mod = types.ModuleType('whispertyper_win.ui')
 

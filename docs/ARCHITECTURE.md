@@ -18,7 +18,7 @@
 送字：
   Linux       → 系統輸入法（IBus 臨時切換引擎 commit）──走不通──▶ 舊的貼上路線
   Mac → 臨時切到自製輸入法 WhisperTyperIM，交給它 insertText → 切回原輸入法（失敗才退回查焦點＋Cmd+V）
-  Windows → 查焦點是否可編輯 → 剪貼簿＋模擬貼上
+  Windows → 交給自製 TSF 輸入法（語音類，跟使用者的輸入法並存、不切換）插在游標處（失敗直接退回下一行）
   全部平台的最後退路 → 文字放剪貼簿＋顯示全文的提示視窗，由使用者自己貼
 ```
 
@@ -43,7 +43,7 @@
 | `pipeline.py` | 共用（三平台都已接；Windows 以 `importlib` 依路徑載入，避開同名模組） | 辨識與文字主流程：`transcribe`（依序試辨識服務、低信心過濾、簡轉繁、回音檢查、固定改正）與 `process`（raw／clean／ai 三種模式、`GroqPolisher`／`DeepSeekPolisher`、安全檢查、全失敗退規則整理）。測試 `tests/test_pipeline.py` |
 | `vocabulary.py` | 共用（三平台） | 詞彙檔解析：常用詞、易混淆詞組、固定改正、保持原樣（簡轉繁保護詞）；算辨識提示 |
 | `text_processing.py` | 共用（三平台） | 去贅詞、簡轉繁（OpenCC `s2twp`＋轉換前內建 `KEEP_WORDS` 與詞彙檔 `extra_keep` 繁體保護表＋轉後 `S2TWP_FIXES` 例外表）、標點、DeepSeek 潤飾、Mac 的設定與金鑰讀取 |
-| `delivery_policy.py` | 共用（Linux、Windows） | 「只有確認可編輯才自動貼上」的判斷（舊送字路線） |
+| `delivery_policy.py` | Linux（Windows 2026-12-10 改走 TSF 後不再使用） | 「只有確認可編輯才自動貼上」的判斷（舊送字路線） |
 | `recording_archive.py` | Linux | 錄音存檔，保留最近 N 筆（Mac 的錄音是永久聲音樣本，不用這個） |
 | `voice_activity.py` | Mac | Silero VAD，切掉頭尾靜音 |
 | `speech_gate.py` | Linux、Windows | 送辨識前的靜音擋門：`check_speech`（RMS < 門檻 → quiet，門檻預設 0.005，可用選填 `rms_threshold` 覆寫，Windows 傳 0.0005 因筆電麥克風陣列收音偏小；VAD 沒有人聲 → no_speech；偵測器出錯 → 放行 detector_error）與 `faster_whisper_detector`（faster-whisper 內建 onnx Silero VAD，延遲匯入）。Linux 在 `Daemon.transcribe`、Windows 在 `pipeline.transcribe(speech_detector=)` 接上。測試 `tests/test_speech_gate.py` |
@@ -96,8 +96,9 @@
 
 | 項目 | 位置 |
 |---|---|
-| 程式 | `windows/whispertyper_win/`：`app.py`（主流程、系統匣選單；`ProvidersAdapter` 接「服務與金鑰…」視窗，視窗本體在 `ui.py`）、`winio.py`（熱鍵 hook、剪貼簿、SendInput、UI Automation）、`pipeline.py`（轉接共用 `pipeline.transcribe` 與 `pipeline.process`：記憶體 WAV 送 Groq Whisper、失敗退本機 faster-whisper，潤飾支援 Groq／DeepSeek 並記下各階段片段與服務診斷紀錄）、`config.py`（`asr=groq\|local`、`polish=groq\|deepseek`、Groq／DeepSeek 金鑰查詢）、`ui.py`（狀態膠囊、結果視窗、Groq／DeepSeek 金鑰對話框）、各 `*_policy.py`（可測試的判斷） |
+| 程式 | `windows/whispertyper_win/`：`app.py`（主流程、系統匣選單；`ProvidersAdapter` 接「服務與金鑰…」視窗，視窗本體在 `ui.py`）、`winio.py`（熱鍵 hook、剪貼簿、SendInput、紀錄用的前景程式描述）、`tsf_client.py`（找前景程式的 TSF 通道、送字、解讀回覆）、`pipeline.py`（轉接共用 `pipeline.transcribe` 與 `pipeline.process`：記憶體 WAV 送 Groq Whisper、失敗退本機 faster-whisper，潤飾支援 Groq／DeepSeek 並記下各階段片段與服務診斷紀錄）、`config.py`（`asr=groq\|local`、`polish=groq\|deepseek`、Groq／DeepSeek 金鑰查詢）、`ui.py`（狀態膠囊、結果視窗、Groq／DeepSeek 金鑰對話框）、各 `*_policy.py`（可測試的判斷） |
 | 安裝／啟動 | 一般使用者：`windows/installer/`（Inno Setup 腳本 `WhisperTyper.iss`＋`build.bat`，裝到 `%LOCALAPPDATA%\Programs\WhisperTyper`，附帶 uv 與原始碼，`build/`、`dist/` 不進 git）；開發：`windows/setup.bat`、`windows/start.bat`（細節見 [windows/README.md](../windows/README.md)）。改完程式後可點系統匣選單「重啟並載入程式」（以 `DETACHED_PROCESS \| CREATE_NEW_PROCESS_GROUP` 啟動 `pythonw.exe WhisperTyper.pyw --wait-pid <舊PID>`，新程序先以 `WaitForSingleObject` 等舊程序結束釋放 `Local\WhisperTyper.SingleInstance` mutex 後接手；紀錄同樣寫入 `%APPDATA%\WhisperTyper\whispertyper.log`） |
+| 系統輸入法（TSF） | `windows/tsf/`：`whispertyper_tip.cpp`（語音類 TSF 文字服務 DLL，開頭註解有通道協定）、`build.bat <版本>`（VS 2022 Build Tools 編譯，產出 `build\WhisperTyperTip-<版本>.dll`）、`register.ps1`（開發機註冊／移除，一次 UAC）、`try_send.py`（手動實測）、[README](../windows/tsf/README.md)（協定與雷區）。安裝檔打包時編譯、安裝時註冊、解除安裝時移除；驗證程式留在 `windows/tsf_spike/` |
 | 登入自動啟動 | 系統匣選單寫入 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` |
 | 設定、金鑰、紀錄 | `%APPDATA%\WhisperTyper\`（`config`、`groq.key`、`deepseek.key`、`vocabulary.txt`、`whispertyper.log`）；詞彙檔由系統匣「自訂詞彙…」開啟（`config.ensure_vocabulary_file()` 沒有時先建範本）；金鑰讀取順序：環境變數（`GROQ_API_KEY`／`DEEPSEEK_API_KEY`）→ `.key` 檔 → Windows 認證管理員（`WhisperTyper`） |
 
@@ -124,7 +125,7 @@
 | 簡繁、標點、去贅詞 | `text_processing.py`（Linux 另有自己的 `s2tw` 轉換在 `voicetyper.py`） |
 | Linux 送字 | `linux/ibus_commit.py`（規則）、`linux/ibus_backend.py`（接線）、`linux/voicetyper.py` 的 `perform_delivery()` |
 | Mac 送字 | `mac/IMKCommit.swift`（輸入法送字判斷）、`mac/IMKBackend.swift`、`mac/imk/`；退路 `mac/SessionPolicy.swift`（判斷）、`mac/main.swift`（貼上） |
-| Windows 送字 | `windows/whispertyper_win/output_policy.py`（判斷）、`winio.py`（貼上） |
+| Windows 送字 | `windows/whispertyper_win/tsf_client.py`（經 TSF 系統輸入法送字，失敗退剪貼簿＋視窗） |
 | Windows 狀態列／重啟 | `windows/whispertyper_win/app.py`、`windows/whispertyper_win/session.py` |
 | Linux 狀態列選單 | `linux/voicetyper-tray.py`（含「服務與金鑰…」視窗 `ProvidersWindow`，與「自訂（OpenAI 相容）…」頁 `open_custom_page`；頁面判斷在 `custom_page_state`／`custom_test`／`custom_save`，測試 `linux/tests/test_tray_custom_page.py`；Ollama／LM Studio「選模型」頁 `open_local_page`，函式 `local_page_detect`／`local_test`／`local_save`，測試 `linux/tests/test_tray_local_page.py`）、`linux/reload.sh` |
 | 開始錄音提示音 | 規則在 `shared/RULES.md`；Linux `linux/voicetyper.py`（`ready_cue`、`wait_for_audio`）、Mac `mac/main.swift`（`startRecording`）、Windows `windows/whispertyper_win/recorder.py`（`on_first_audio`）＋`app.py`（`_play_ready_cue`） |

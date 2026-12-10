@@ -82,6 +82,18 @@ class TranscribePipelineTests(unittest.TestCase):
         self.assertEqual(len(raw['segments']), 2)
         self.assertEqual(raw['segments'][1]['text'], '低信心雜訊')
 
+    def test_dropped_segments_log_scores_exactly_once(self):
+        lines = []
+        decode = lambda audio: [FakeSegment('丟掉的句子', avg_logprob=-1.14),
+                                FakeSegment('留下', avg_logprob=-0.2)]
+        res = pipeline.transcribe([0.0] * 1600, asr='local', local_decode=decode,
+                                  log=lines.append)
+        self.assertEqual((res.raw_segments, res.dropped_segments), (2, 1))
+        scores = [l for l in lines if l.startswith('asr segment scores |')]
+        self.assertEqual(len(scores), 1)
+        self.assertIn('[lp=-1.14', scores[0])
+        self.assertNotIn('丟掉', scores[0])
+
     def test_groq_asr_default_sends_memory_wav_and_builtin_prompt_and_counts_segments(self):
         requests = []
 

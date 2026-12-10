@@ -31,7 +31,7 @@
 
 ## 送出行為
 
-> **2026-12-05 起 Linux（IBus）與 macOS（Input Method Kit）已改走系統輸入法送字**，本節只在系統輸入法走不通而退回貼上時（以及目前的 Windows 第一版）才適用。三平台的差異與移植方向見 [docs/PLATFORMS.md](../docs/PLATFORMS.md)。
+> **2026-12-05 起 Linux（IBus）與 macOS（Input Method Kit）、2026-12-10 起 Windows（TSF）已改走系統輸入法送字**，本節只在 Linux、Mac 的系統輸入法走不通而退回貼上時才適用；Windows 不再模擬貼上，走不通直接複製＋結果視窗。三平台的差異與移植方向見 [docs/PLATFORMS.md](../docs/PLATFORMS.md)。
 
 以**辨識完成、準備送出當下**的鍵盤焦點為準。錄音開始時看到的 App 只作診斷，不用來決定貼去哪裡。
 
@@ -97,4 +97,4 @@
 
 ## 跨平台驗收
 
-三個平台共用 `shared/DELIVERY_CASES.json`。Linux 與 Windows 同時使用根目錄 `delivery_policy.py`，只有 `editable` 可自動貼上；Mac 的原生政策須通過同一份案例。驗證紀錄及保留的平台差異見 [DELIVERY_ACCEPTANCE.md](DELIVERY_ACCEPTANCE.md)。
+三個平台共用 `shared/DELIVERY_CASES.json`。Linux 使用根目錄 `delivery_policy.py`，只有 `editable` 可自動貼上（Windows 2026-12-10 起不再自動貼上）；Mac 的原生政策須通過同一份案例。驗證紀錄及保留的平台差異見 [DELIVERY_ACCEPTANCE.md](DELIVERY_ACCEPTANCE.md)。

@@ -1,7 +1,7 @@
 """Thin ctypes wrappers around the Win32 pieces WhisperTyper needs.
 
 No decisions live here: hotkey, session and output decisions are in the pure
-policy modules (hotkey_policy, session, output_policy) and are unit-tested.
+policy modules (hotkey_policy, session) and are unit-tested.
 This module is verified by running the app (see windows/README.md).
 """
 import ctypes
@@ -10,7 +10,6 @@ from ctypes import wintypes
 
 user32 = ctypes.WinDLL("user32", use_last_error=True)
 kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
 
 ULONG_PTR = ctypes.c_size_t
 LRESULT = ctypes.c_ssize_t
@@ -22,9 +21,6 @@ kernel32.OpenProcess.restype = wintypes.HANDLE
 kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
 kernel32.QueryFullProcessImageNameW.argtypes = (wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR,
                                                 ctypes.POINTER(wintypes.DWORD))
-advapi32.OpenProcessToken.argtypes = (wintypes.HANDLE, wintypes.DWORD, ctypes.POINTER(wintypes.HANDLE))
-advapi32.GetTokenInformation.argtypes = (wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p,
-                                         wintypes.DWORD, ctypes.POINTER(wintypes.DWORD))
 
 # Marker in dwExtraInfo so we can recognise our own injected keystrokes.
 WT_SIGNATURE = 0x57545950  # "WTYP"
@@ -34,8 +30,6 @@ WT_SIGNATURE = 0x57545950  # "WTYP"
 # ---------------------------------------------------------------------------
 INPUT_KEYBOARD = 1
 KEYEVENTF_KEYUP = 0x0002
-VK_CONTROL = 0x11
-VK_V = 0x56
 VK_MASK = 0xE8  # unassigned VK; AutoHotkey's "menu mask" key
 
 
@@ -90,10 +84,6 @@ def send_mask_then_release(vk):
     menu bar. So the caller swallows the real release and we replay it here.
     """
     return _send(_key(VK_MASK), _key(VK_MASK, up=True), _key(vk, up=True))
-
-
-def send_ctrl_v():
-    return _send(_key(VK_CONTROL), _key(VK_V), _key(VK_V, up=True), _key(VK_CONTROL, up=True))
 
 
 # ---------------------------------------------------------------------------
@@ -207,7 +197,7 @@ def set_clipboard(text):
 
 
 # ---------------------------------------------------------------------------
-# Focus probe -> "editable" | "password" | "none" | "unknown"
+# Foreground window description (log only)
 # ---------------------------------------------------------------------------
 class GUITHREADINFO(ctypes.Structure):
     _fields_ = [("cbSize", wintypes.DWORD), ("flags", wintypes.DWORD), ("hwndActive", wintypes.HWND),
@@ -220,116 +210,12 @@ user32.GetForegroundWindow.restype = wintypes.HWND
 user32.GetWindowThreadProcessId.argtypes = (wintypes.HWND, ctypes.POINTER(wintypes.DWORD))
 user32.GetGUIThreadInfo.argtypes = (wintypes.DWORD, ctypes.POINTER(GUITHREADINFO))
 user32.GetClassNameW.argtypes = (wintypes.HWND, wintypes.LPWSTR, ctypes.c_int)
-user32.GetWindowLongW.argtypes = (wintypes.HWND, ctypes.c_int)
-GWL_STYLE = -16
-ES_PASSWORD = 0x0020
-ES_READONLY = 0x0800
-NO_INPUT_CLASSES = {"Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd"}
 
 
 def _class_name(hwnd):
     buf = ctypes.create_unicode_buffer(256)
     user32.GetClassNameW(hwnd, buf, 256)
     return buf.value
-
-
-def _foreground_is_elevated_beyond_us(hwnd):
-    """UIPI silently drops SendInput into elevated windows; detect that case."""
-    PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
-    TOKEN_QUERY = 0x0008
-    TokenElevation = 20
-
-    def elevated(process):
-        token = wintypes.HANDLE()
-        if not advapi32.OpenProcessToken(process, TOKEN_QUERY, ctypes.byref(token)):
-            return None
-        try:
-            value, size = wintypes.DWORD(), wintypes.DWORD()
-            if not advapi32.GetTokenInformation(token, TokenElevation, ctypes.byref(value),
-                                                ctypes.sizeof(value), ctypes.byref(size)):
-                return None
-            return bool(value.value)
-        finally:
-            kernel32.CloseHandle(token)
-
-    pid = wintypes.DWORD()
-    user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
-    process = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid.value)
-    if not process:
-        # Can't even query it: typically an elevated / protected process.
-        return not elevated(kernel32.GetCurrentProcess())
-    try:
-        target = elevated(process)
-    finally:
-        kernel32.CloseHandle(process)
-    me = elevated(kernel32.GetCurrentProcess())
-    return bool(target) and not me
-
-
-def _uia_focus():
-    """Return a classified focused UIA control, or unknown if UIA is unavailable."""
-    try:
-        import comtypes
-        import comtypes.client
-        from .output_policy import classify_uia_control
-        comtypes.CoInitialize()
-        try:
-            comtypes.client.GetModule("UIAutomationCore.dll")
-            from comtypes.gen import UIAutomationClient as uia
-            automation = comtypes.client.CreateObject(uia.CUIAutomation, interface=uia.IUIAutomation)
-            element = automation.GetFocusedElement()
-            if not element:
-                return "unknown"
-            control_type = element.CurrentControlType
-            if element.CurrentIsPassword:
-                return "password"
-            kind = {uia.UIA_EditControlTypeId: "edit", uia.UIA_ComboBoxControlTypeId: "combo",
-                    uia.UIA_DocumentControlTypeId: "document"}.get(control_type, "other")
-            read_only = None
-            try:
-                value = element.GetCurrentPattern(uia.UIA_ValuePatternId)
-                if value:
-                    read_only = bool(value.QueryInterface(uia.IUIAutomationValuePattern).CurrentIsReadOnly)
-            except Exception:
-                pass
-            text_edit = False
-            property_id = getattr(uia, "UIA_IsTextEditPatternAvailablePropertyId", None)
-            if property_id is not None:
-                try:
-                    text_edit = bool(element.GetCurrentPropertyValue(property_id))
-                except Exception:
-                    pass
-            return classify_uia_control(kind, password=False, read_only=read_only, text_edit=text_edit)
-        finally:
-            comtypes.CoUninitialize()
-    except Exception:
-        return "unknown"
-
-
-def probe_focus():
-    hwnd = user32.GetForegroundWindow()
-    if not hwnd or _class_name(hwnd) in NO_INPUT_CLASSES:
-        return "none"
-    if _foreground_is_elevated_beyond_us(hwnd):
-        return "none"
-    tid = user32.GetWindowThreadProcessId(hwnd, None)
-    info = GUITHREADINFO(cbSize=ctypes.sizeof(GUITHREADINFO))
-    caret = False
-    if user32.GetGUIThreadInfo(tid, ctypes.byref(info)):
-        focus = info.hwndFocus
-        if focus and _class_name(focus).lower().startswith(("edit", "richedit")):
-            style = user32.GetWindowLongW(focus, GWL_STYLE)
-            if style & ES_PASSWORD:
-                return "password"
-            if style & ES_READONLY:
-                return "readonly"
-        caret = bool(info.hwndCaret)
-    uia_focus = _uia_focus()
-    if uia_focus != "unknown":
-        return uia_focus
-    # An actual OS caret is editing evidence when UIA is unavailable.
-    # Do not search other windows or trust an opaque document instead.
-    return "editable" if caret else "unknown"
 
 
 def foreground_window():
@@ -358,17 +244,4 @@ def describe_focus():
     if user32.GetGUIThreadInfo(tid, ctypes.byref(info)):
         focus_class = _class_name(info.hwndFocus) if info.hwndFocus else "-"
         caret = "yes" if info.hwndCaret else "no"
-    uia_desc = "-"
-    try:
-        import comtypes
-        import comtypes.client
-        comtypes.CoInitialize()
-        comtypes.client.GetModule("UIAutomationCore.dll")
-        from comtypes.gen import UIAutomationClient as uia
-        element = comtypes.client.CreateObject(
-            uia.CUIAutomation, interface=uia.IUIAutomation).GetFocusedElement()
-        if element:
-            uia_desc = "%d/%s" % (element.CurrentControlType, element.CurrentClassName[:30])
-    except Exception:
-        pass
-    return "fg=%s class=%s focus=%s caret=%s uia=%s" % (exe, _class_name(hwnd), focus_class, caret, uia_desc)
+    return "fg=%s class=%s focus=%s caret=%s" % (exe, _class_name(hwnd), focus_class, caret)

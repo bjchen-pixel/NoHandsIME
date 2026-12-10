@@ -1,21 +1,21 @@
 # WhisperTyper · Windows
 
-> **現況（2026-12-07）**：辨識預設走 Groq 雲端（沒有金鑰或連不上時改用本機），AI 整理可選 Groq Qwen 或 DeepSeek，支援詞彙檔；送字仍是舊路線「查焦點＋模擬 Ctrl+V」（系統輸入法版尚未做）。跟進方向見 [docs/PLATFORMS.md](../docs/PLATFORMS.md)；檔案位置總覽見 [docs/ARCHITECTURE.md](../docs/ARCHITECTURE.md)。
+> **現況（2026-12-10）**：辨識預設走 Groq 雲端（沒有金鑰或連不上時改用本機），AI 整理可選 Groq Qwen 或 DeepSeek，支援詞彙檔；送字改由自製的系統輸入法（TSF 文字服務，[tsf/](tsf/)）插在游標處，跟 Linux、Mac 同一套架構。跟進方向見 [docs/PLATFORMS.md](../docs/PLATFORMS.md)；檔案位置總覽見 [docs/ARCHITECTURE.md](../docs/ARCHITECTURE.md)。
 
-按**右邊 Alt** 開始錄音，再按一次結束 → 辨識（Groq 雲端或本機）→（可選）AI 整理 → 有游標就貼上，沒有就複製並跳出文字視窗。
+按**右邊 Alt** 開始錄音，再按一次結束 → 辨識（Groq 雲端或本機）→（可選）AI 整理 → 由 WhisperTyper 輸入法打進游標所在的輸入框；送不進去時複製並跳出文字視窗。
 行為對齊 [`../shared/RULES.md`](../shared/RULES.md)。
 
 ## 用安裝檔安裝（給一般使用者）
 
 執行 `WhisperTyper-Setup-<版本>.exe`（約 16 MB），一路按「下一步」。
 
-- 不需要系統管理員權限，裝在 `%LOCALAPPDATA%\Programs\WhisperTyper`。
+- 裝在 `%LOCALAPPDATA%\Programs\WhisperTyper`。安裝時會詢問一次系統管理員權限，用來註冊 WhisperTyper 輸入法（讓文字能自動打進輸入框）；按「否」也能用，只是每次都改成跳視窗、手動貼上。
 - 安裝時會下載 Python 3.12 與辨識元件，**需要網路**，約數分鐘；有 NVIDIA 顯示卡會再多下載約 2 GB。
 - 沒有數位簽章：Windows 跳出「已保護您的電腦」時，按「其他資訊 → 仍要執行」。
 - 安裝檔不含任何 DeepSeek 金鑰；要用 AI 整理，從系統匣選單自己設定。
-- 解除安裝：「設定 → 應用程式」找 WhisperTyper。設定與金鑰（`%APPDATA%\WhisperTyper`、認證管理員）和已下載的模型會保留。
+- 解除安裝：「設定 → 應用程式」找 WhisperTyper（會再詢問一次系統管理員權限以移除輸入法註冊）。設定與金鑰（`%APPDATA%\WhisperTyper`、認證管理員）和已下載的模型會保留。
 
-製作安裝檔（開發者）：裝好 [Inno Setup 6](https://jrsoftware.org/isinfo.php)（`winget install JRSoftware.InnoSetup`），在**公開版**（NoHandsIME）的資料夾執行 `installer\build.bat`，產出在 `installer\dist\`。安裝檔會附上 `LICENSE`、`ADDITIONAL-TERMS.md`、`CREDITS.md`。`build.bat` 會從微軟官方網址下載並驗證 Visual C++ 可轉發套件一起打包；安裝時若電腦的 VC++ 執行階段低於 14.40（新版辨識套件需要，太舊會一啟動就閃退），會詢問系統管理員權限後更新。用 `setup.bat` 開發安裝時不會自動更新，舊電腦請先裝 [VC++ 可轉發套件](https://aka.ms/vs/17/release/vc_redist.x64.exe)。
+製作安裝檔（開發者）：裝好 [Inno Setup 6](https://jrsoftware.org/isinfo.php)（`winget install JRSoftware.InnoSetup`），在**公開版**（NoHandsIME）的資料夾執行 `installer\build.bat`，產出在 `installer\dist\`。需要 Visual Studio 2022 Build Tools（C++ 工作負載），用來編譯輸入法 DLL。安裝檔會附上 `LICENSE`、`ADDITIONAL-TERMS.md`、`CREDITS.md`。`build.bat` 會從微軟官方網址下載並驗證 Visual C++ 可轉發套件一起打包；安裝時若電腦的 VC++ 執行階段低於 14.40（新版辨識套件需要，太舊會一啟動就閃退），會詢問系統管理員權限後更新。用 `setup.bat` 開發安裝時不會自動更新，舊電腦請先裝 [VC++ 可轉發套件](https://aka.ms/vs/17/release/vc_redist.x64.exe)。
 
 ## 從原始碼安裝（開發者）
 
@@ -45,12 +45,12 @@ start.bat
 | 操作 | 效果 |
 |------|------|
 | 右 Alt（單按放開） | 開始錄音，畫面下方出現紅色「錄音中」 |
-| 再按右 Alt | 結束並辨識，文字貼到游標位置 |
+| 再按右 Alt | 結束並辨識，文字打進游標位置 |
 | 錄音中按 Esc | 取消，不辨識 |
 
 - 右 Alt 搭配其他鍵（AltGr 組合）照常傳給系統，不會觸發錄音。
-- 結果**一律留在剪貼簿**，之後可以再 Ctrl+V。
-- 沒有可編輯欄位、密碼欄位、或貼上失敗時：跳出文字視窗（文字已複製）。
+- 自動打進去時**不動剪貼簿**（你原本複製的東西還在）。
+- 送不進去時（沒有游標、密碼或私密欄位、以系統管理員執行的程式、32 位元程式、輸入法沒註冊）：文字放進剪貼簿並跳出文字視窗，視窗上寫原因。
 - 錄音裡沒有人聲（太小聲或只有環境聲）時不送辨識、不出字，避免雲端辨識對靜音吐出「謝謝觀看」之類的字幕幻覺。
 - 金鑰在使用中被拒絕（過期、被撤銷）時跳通知，提醒到「服務與金鑰…」更換；這一句照規則退回本機辨識或規則整理。
 
@@ -91,10 +91,11 @@ start.bat
 
 ## 已知限制
 
-- **系統管理員權限的視窗**（例如以系統管理員執行的終端機）送不進去，會改成跳出文字視窗。
-- Chrome、Electron 類程式無法確認可編輯游標時，顯示結果視窗，不直接嘗試貼上。三個平台同樣只在確認可編輯焦點後自動貼上。
-- 「貼上失敗」只能偵測送鍵失敗；目標程式默默不收貼上時偵測不到。
-- 密碼欄位不自動貼上，但文字仍會放進剪貼簿（對齊 Mac）。開著 Win+V 剪貼簿歷程時要留意。
+- **系統管理員權限的視窗**（例如以系統管理員執行的終端機、記事本）在前景時，右 Alt 熱鍵收不到：Windows 不讓一般權限的程式攔截它的按鍵，右 Alt 會直接傳給那個視窗（例如記事本顯示選單快捷鍵字母），不會開始錄音。字也送不進這類視窗。
+- **32 位元程式**還沒有對應的輸入法 DLL，會跳出文字視窗。
+- **Chrome 的無痕視窗**：Chrome 把無痕視窗的每個欄位都標成「私密」，跟密碼框分不出來，所以一律不自動輸入，改跳視窗（文字已複製）。
+- 密碼與私密欄位不自動輸入，但文字仍會放進剪貼簿（對齊 Mac）。開著 Win+V 剪貼簿歷程時要留意。
+- 輸入法更新後，已經開著的程式要重開才會用新版（舊版照常能送字）。
 - 防毒軟體可能把鍵盤 hook 視為可疑行為；公司電腦請依單位規定。
 
 ## 開發
@@ -103,5 +104,14 @@ start.bat
 run_tests.bat
 ```
 
-純邏輯（熱鍵判斷、狀態機、送出判斷、設定、文字管線）皆有單元測試；
-Win32 接線（`winio.py`、`recorder.py`、`ui.py`、`app.py`）靠實機驗證。
+純邏輯（熱鍵判斷、狀態機、送字用戶端與退路、設定、文字管線）皆有單元測試；
+Win32 接線（`winio.py`、`recorder.py`、`ui.py`）與輸入法 DLL 靠實機驗證。
+
+開發機要自動送字，得編譯並註冊輸入法（需要 VS 2022 Build Tools，會詢問一次系統管理員權限）：
+
+```bat
+tsf\build.bat 0.0.1-dev1
+powershell -ExecutionPolicy Bypass -File tsf\register.ps1 tsf\build\WhisperTyperTip-0.0.1-dev1.dll
+```
+
+改了 DLL 要換版本字串重編，並用 `-Previous <舊dll>` 換註冊；開著的程式要重開才會載入新版。細節見 [tsf/README.md](tsf/README.md)。`setup.bat` 結束時會提醒輸入法是否已註冊。

@@ -917,7 +917,7 @@ class Daemon:
             transcribers.append(pipeline.GroqTranscriber(key, log=log))
         transcribers.append(LocalTranscriber(self, after_groq_failure=bool(key)))
         result = pipeline.transcribe(path, transcribers=transcribers, prompt=prompt,
-                                     normalize=self.normalize,
+                                     normalize=self.normalize, log=log,
                                      corrections=getattr(self, "engine_corrections", ()))
         self.last_corrections = result.corrections_applied
         self.last_asr_engine = result.engine

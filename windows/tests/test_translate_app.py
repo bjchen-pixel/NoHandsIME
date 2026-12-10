@@ -9,6 +9,8 @@ import cloud_polish
 import translation
 from whispertyper_win import config
 
+from whispertyper_win.tsf_client import Outcome
+
 from tests.test_app_groq import _load_app_module_portable
 
 ZH = '我明天開會討論預算'
@@ -75,14 +77,8 @@ class TranslateOutputNoticeTests(_AppBase):
         app = self.app_mod.App()
         app.notifications = []
         app.notify = lambda title, msg: app.notifications.append((title, msg))
-        winio = self.app_mod.winio
-        with mock.patch.object(winio, 'set_clipboard', return_value=True), \
-                mock.patch.object(winio, 'probe_focus', return_value=None), \
-                mock.patch.object(winio, 'describe_focus', return_value=''), \
-                mock.patch.object(winio, 'send_ctrl_v', return_value=True), \
-                mock.patch.object(self.app_mod, 'before_paste', return_value=('paste', '')), \
-                mock.patch.object(self.app_mod, 'after_paste', return_value=('paste', '')), \
-                mock.patch.object(self.app_mod.time, 'sleep'):
+        with mock.patch.object(self.app_mod.tsf_client, 'deliver',
+                               return_value=Outcome('done', '', 'ok')):
             app.output(ZH, warning)
         return app.notifications
 
