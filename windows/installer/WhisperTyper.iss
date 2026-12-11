@@ -4,7 +4,7 @@
 ; TSF text service (system input method that types the text), another only if VC++ is too old.
 ; No API key is bundled: each user sets their own from the tray menu.
 
-#define AppVersion "1.4.0"
+#define AppVersion "1.4.1"
 #ifndef UvExe
   #error Build with build.bat (it passes the uv.exe path).
 #endif
