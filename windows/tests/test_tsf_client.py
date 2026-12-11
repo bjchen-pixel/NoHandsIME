@@ -90,6 +90,14 @@ class DeliverTest(unittest.TestCase):
         self.assertEqual(world.opened, ["WhisperTyperTip-100-7"])
 
 
+    def test_password_outcome_is_flagged_secure_and_other_refusals_are_not(self):
+        out, _ = run({"WhisperTyperTip-100-7": reply("password")})
+        self.assertTrue(out.secure)
+        out, _ = run({"WhisperTyperTip-100-7": reply("no_focus")})
+        self.assertFalse(out.secure)
+        out, _ = run({"WhisperTyperTip-100-7": reply("inserted")})
+        self.assertFalse(out.secure)
+
     def test_timeout_stops_without_resending_to_avoid_duplicate_input(self):
         out, world = run({
             "WhisperTyperTip-100-7": reply("timeout"),

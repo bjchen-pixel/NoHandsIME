@@ -83,9 +83,9 @@ class RefreshTests(unittest.TestCase):
     def test_only_last_sentence_changes_menu_label_not_indicator(self):
         t = make_tray()
         t.refresh(dict(IDLE))
-        t.refresh(dict(IDLE, last={"total": 2.0, "asr_engine": "local", "polish_engine": "none"}))
+        t.refresh(dict(IDLE, last={"total": 2.0, "asr_engine": "local", "polish_engine": "none", "text": "你好世界"}))
         self.assertEqual(t.last.set_label.call_count, 2)
-        self.assertIn("2.0", t.last.set_label.call_args[0][0])
+        self.assertIn("你好世界", t.last.set_label.call_args[0][0])
         t.indicator.set_icon_full.assert_called_once()
 
     def test_local_click_that_backend_did_not_confirm_is_restored(self):

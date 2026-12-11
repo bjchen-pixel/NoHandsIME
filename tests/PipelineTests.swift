@@ -206,10 +206,13 @@ func runPipelineTests() {
         let app = makeApp(); app.blockReason = InputTargetPolicy.secureReason
         app.performTranscription(); waitFor { !app.isTranscribing }; drain()
         precondition(app.pasted.isEmpty && app.fallbackPresentations.count == 1)
+        precondition(app.lastSentence.isSecure && app.lastSentence.copyPayload == nil && !app.lastSentence.isClickable, "Menu row: password field is hidden and not copyable")
+        precondition(app.lastSentence.title == "上一句：（密碼欄，不顯示）")
     }
     check("Auto input disabled preserves result without posting") {
         let app = makeApp(); app.autoPaste = false
         app.performTranscription(); waitFor { !app.isTranscribing }; drain()
+        precondition(!app.lastSentence.isSecure && app.lastSentence.copyPayload == app.latestText && app.lastSentence.title == "上一句：" + LastSentenceState.preview(app.latestText), "Non-password fallback: the row shows the text and copies it")
         precondition(app.pasted.isEmpty && app.latestDetail.contains("自動輸入已關閉"))
         precondition(app.board.string(forType: .string) == app.latestText && app.fallbackPresentations.count == 1)
     }
@@ -740,6 +743,7 @@ func runPipelineTests() {
         app.performTranscription(); waitFor { !app.isTranscribing }; drain()
         precondition(app.imkCommittedTexts.isEmpty && app.pasted.isEmpty)
         precondition(app.focusQueries == 0, "IMK secure must not run AX fallback classification")
+        precondition(app.lastSentence.isSecure && app.lastSentence.copyPayload == nil && app.lastSentence.title == "上一句：（密碼欄，不顯示）", "IMK secure: the menu row hides the sentence")
         precondition(app.fallbackPresentations.count == 1)
         precondition(app.fallbackPresentations[0].reason == InputTargetPolicy.secureReason)
         precondition(app.board.string(forType: .string) == "測試 API 123。")

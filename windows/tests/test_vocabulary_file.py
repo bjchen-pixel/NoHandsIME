@@ -53,7 +53,9 @@ class VocabularyMenuTests(unittest.TestCase):
         self.app = self.fx._make_app()
         with mock.patch.dict(sys.modules, {'pystray': groq.FakePystray}):
             icon = self.app._build_tray()
-        self.items = {it.text: it for it in icon.menu.items if isinstance(it, groq.FakeMenuItem)}
+        # 「自訂詞彙…」 sits in the 「設定」 submenu since S13
+        settings = [it for it in icon.menu.items if isinstance(it, groq.FakeMenuItem) and it.text == '設定'][0]
+        self.items = {it.text: it for it in settings.action.items if isinstance(it, groq.FakeMenuItem)}
 
     def test_menu_has_custom_vocabulary_item_like_linux_and_mac(self):
         self.assertIn('自訂詞彙…', self.items)

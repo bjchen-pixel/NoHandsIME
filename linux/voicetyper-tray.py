@@ -39,12 +39,23 @@ VOCAB_TEMPLATE = """# 常用詞
 """
 SOCK = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "voicetyper.sock")
 LABELS = {"idle": N_("待命"), "recording": N_("錄音中"), "busy": N_("辨識中"), "offline": N_("服務啟動中")}
-MODES = {"raw": N_("原文"), "clean": N_("本機去贅詞"), "ai": N_("AI 整理")}
+MODES = {"raw": N_("原文"), "clean": N_("去贅字"), "ai": N_("AI 整理")}
+MODE_ORDER = ("clean", "ai", "raw")   # the menu's radio order, the same as the Mac's
 
 
 def state_label(state):
     """The status word of a daemon state in the UI language (an unknown state shows as it is)."""
     return t(LABELS[state]) if state in LABELS else state
+
+
+def toggle_label(state):
+    """The start/stop row: the hotkey that does the same is part of its title."""
+    return (t("停止錄音（%s）") if state == "recording" else t("開始錄音（%s）")) % t("変換")
+
+
+def status_line(state, engine):
+    """The grey first row of the menu: state and recognition engine in one line."""
+    return "● %s · %s" % (state_label(state), engine)
 
 
 def mode_label(mode):
@@ -663,17 +674,17 @@ class Tray:
         self.indicator.set_title("WhisperTyper")
         self.indicator.set_status(Indicator.IndicatorStatus.ACTIVE)
         self.menu = Gtk.Menu()
-        self.status = self.item("WhisperTyper · " + state_label("idle"), sensitive=False)
-        self.engine = self.item(t("辨識引擎：%s") % t("載入中…"), sensitive=False)
-        self.last = self.item(t("上一句：%s") % "—", sensitive=False)
-        self.item(t("変換：開始／結束錄音"), sensitive=False)
+        self.status = self.item(status_line("idle", t("載入中…")), sensitive=False)
+        self.last = self.item(t("上一句：%s") % "—", lambda *_: self.copy_last(), sensitive=False)
         self.separator()
-        self.toggle = self.item(t("開始錄音"), lambda *_: self.command("toggle", delay=True))
+        self.toggle = self.item(toggle_label("idle"), lambda *_: self.command("toggle", delay=True))
         self.cancel = self.item(t("取消錄音"), lambda *_: self.command("cancel"))
+        self.cancel.set_no_show_all(True)   # shown only while recording / recognizing
+        self.cancel.set_visible(False)
         self.separator()
         self.mode_items = {}
         group = None
-        for mode in MODES:
+        for mode in MODE_ORDER:
             item = Gtk.RadioMenuItem.new_with_label_from_widget(group, mode_label(mode))
             if group is None:
                 group = item
@@ -695,18 +706,22 @@ class Tray:
         self.menu.append(self.translate)
         self.build_translate_rows([{"id": code, "label": t(zh_name)} for code, zh_name, _ in translation.LANGUAGES])
         self.separator()
+        settings = self.submenu(t("設定"))
+        self.item(t("服務與金鑰…"), self.show_providers, menu=settings)
+        self.item(t("自訂詞彙…"), self.open_vocabulary, menu=settings)
+        self.separator(settings)
         self.ai = Gtk.CheckMenuItem(label=polish_toggle_label("groq"))
         self.ai.connect("toggled", lambda *_: None if self.syncing else self.command("ai"))
-        self.menu.append(self.ai)
-        self.item(t("自訂詞彙…"), self.open_vocabulary)
-        self.item(t("服務與金鑰…"), self.show_providers)
+        settings.append(self.ai)
         self.autostart = Gtk.CheckMenuItem(label=t("登入後自動啟動"))
         self.autostart.set_active(self.autostart_enabled())
         self.autostart.connect("toggled", self.change_autostart)
-        self.menu.append(self.autostart)
-        self.item(t("查看記錄"), self.show_logs)
+        settings.append(self.autostart)
+        trouble = self.submenu(t("疑難排解"))
+        self.item(t("查看記錄"), self.show_logs, menu=trouble)
+        self.separator(trouble)
+        self.reload_item = self.item(t("重啟並載入程式"), self.reload_app, menu=trouble)
         self.separator()
-        self.reload_item = self.item(t("重啟並載入程式"), self.reload_app)
         self.item(t("結束 WhisperTyper"), self.quit)
         self.menu.show_all()
         self.indicator.set_menu(self.menu)
@@ -751,16 +766,23 @@ class Tray:
             return
         self.command("translate " + value)
 
-    def item(self, label, callback=None, sensitive=True):
+    def item(self, label, callback=None, sensitive=True, menu=None):
         item = Gtk.MenuItem(label=label)
         item.set_sensitive(sensitive)
         if callback:
             item.connect("activate", callback)
-        self.menu.append(item)
+        (menu or self.menu).append(item)
         return item
 
-    def separator(self):
-        self.menu.append(Gtk.SeparatorMenuItem())
+    def separator(self, menu=None):
+        (menu or self.menu).append(Gtk.SeparatorMenuItem())
+
+    def submenu(self, label):
+        """A row of the main menu that opens a submenu; returns the submenu."""
+        row, sub = Gtk.MenuItem(label=label), Gtk.Menu()
+        row.set_submenu(sub)
+        self.menu.append(row)
+        return sub
 
     def command(self, command, delay=False):
         def run():
@@ -821,15 +843,16 @@ class Tray:
         self.data = data
         state = data.get("state", "offline")
         label = state_label(state)
-        self.apply("status", "WhisperTyper · " + label, self.status.set_label)
-        self.apply("engine", t("辨識引擎：%s") % data.get("engine", "small · CPU int8"), self.engine.set_label)
-        self.apply("last", t("上一句：%s") % self.describe_last(data.get("last")), self.last.set_label)
+        self.apply("status", status_line(state, data.get("engine", "small · CPU int8")), self.status.set_label)
+        self.apply("last", self.last_row_label(data.get("last")), self.last.set_label)
+        self.apply("last_sensitive", self.last_row_clickable(data.get("last")), self.last.set_sensitive)
         self.apply("icon", (state, label), self.set_icon)
         badge = indicator_badge(data)
         self.apply("indicator_label", label + (" · " + badge if badge else ""),
                    lambda v: self.indicator.set_label(v, t("錄音中") + " · EN"))
-        self.apply("toggle_label", t("結束錄音並辨識") if state == "recording" else t("開始錄音"), self.toggle.set_label)
+        self.apply("toggle_label", toggle_label(state), self.toggle.set_label)
         self.apply("toggle_sensitive", state in {"idle", "recording"}, self.toggle.set_sensitive)
+        self.apply("cancel_visible", state in {"recording", "busy"}, self.cancel.set_visible)
         self.apply("cancel_sensitive", state == "recording", self.cancel.set_sensitive)
         self.apply("reload_sensitive", can_reload(state), self.reload_item.set_sensitive)
         self.sync_toggle(self.mode_items.get(data.get("mode"), self.mode_items["ai"]), True)
@@ -873,23 +896,37 @@ class Tray:
         if setting in self.translate_items:
             self.sync_toggle(self.translate_items[setting], True)
 
+    LAST_SHOWN = 24  # characters of the last sentence shown in the row
+
     @staticmethod
-    def describe_last(last):
-        if not last:
-            return "—"
-        engines = {"groq:whisper-large-v3": "Groq", "groq:whisper-large-v3-turbo": "Groq", "local": t("本機"),
-                   "local(fallback)": t("本機（Groq 失敗）"), "groq:qwen/qwen3.8-27b": "Groq", "deepseek": "DeepSeek",
-                   "rules": t("規則（AI 未回應）"), "none": t("無")}
-        asr = last.get("asr_engine", "")
-        polish = last.get("polish_engine", "")
-        for vendor, label in (("custom", t("自訂")), ("ollama", "Ollama"), ("lmstudio", "LM Studio")):
-            if polish == vendor or polish.startswith(vendor + ":"):
-                polish = label + t("：") + polish[len(vendor) + 1:] if ":" in polish else label
-                engines = dict(engines, **{polish: polish})
-                break
-        translated = "" if "translated" not in last else (t(" · 已翻譯") if last["translated"] else t(" · 翻譯失敗"))
-        return t("%.1f 秒（辨識 %s · 潤飾 %s%s）") % (
-            last.get("total", 0.0), engines.get(asr, asr or "?"), engines.get(polish, polish or "?"), translated)
+    def last_row_label(last):
+        """The row shows the start of the sentence itself; a password field shows a fixed hidden label instead."""
+        last = last or {}
+        if last.get("secure"):
+            return t("上一句：（密碼欄，不顯示）")
+        text = " ".join((last.get("text") or "").split())
+        if not text:
+            return t("上一句：%s") % "—"
+        if len(text) > Tray.LAST_SHOWN:
+            text = text[:Tray.LAST_SHOWN] + "…"
+        return t("上一句：%s") % text
+
+    @staticmethod
+    def last_row_clickable(last):
+        last = last or {}
+        return bool(last.get("text")) and not last.get("secure")
+
+    def copy_last(self):
+        """Click on the last-sentence row: the whole sentence to the clipboard (wl-copy, as the daemon does)."""
+        last = self.data.get("last") or {}
+        text = last.get("text")
+        if not text or last.get("secure"):
+            return
+        try:
+            copied = subprocess.run(["wl-copy"], input=text.encode(), check=False).returncode == 0
+        except OSError:
+            copied = False
+        subprocess.run(["notify-send", "WhisperTyper", t("已複製到剪貼簿") if copied else t("無法準備剪貼簿")])
 
     def show_providers(self, *_):
         if self.providers_window is None:

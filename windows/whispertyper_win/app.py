@@ -56,7 +56,7 @@ def localize_warning(warning):
 
 def mode_label(mode):
     """Tray text of a polish mode."""
-    return {"raw": tr("原文"), "clean": tr("本機去贅詞"), "ai": tr("AI 整理")}[mode]
+    return {"raw": tr("原文"), "clean": tr("去贅字"), "ai": tr("AI 整理")}[mode]
 
 
 def polish_menu_label(vendor):
@@ -287,6 +287,9 @@ def _single_instance(reloading=False):
 
 
 class App:
+    last_sentence = None  # the last delivered sentence, in memory only (tray 「上一句」)
+    last_secure = False  # the last sentence was refused by a password field: the row hides it
+
     def __init__(self):
         from .ui import UI
         self.ui = UI()
@@ -538,7 +541,10 @@ class App:
             if asr.fallback and not asr.key_rejected:
                 warning = (ASR_FALLBACK_NOTICE + " " + warning) if warning else ASR_FALLBACK_NOTICE
             self.ui.call(self.ui.show_status, None)
-            self.output(pipeline.with_sentence_end(text, spoken), warning)
+            final_text = pipeline.with_sentence_end(text, spoken)
+            self.last_sentence = final_text  # memory only; never written to disk
+            self.last_secure = False
+            self.output(final_text, warning)
         except Exception as error:
             log.exception("transcription failed")
             # A crash after a rejection (e.g. local fallback failing) must not hide the bad key.
@@ -564,6 +570,9 @@ class App:
                          else tr("已貼上（規則整理）"))
                 self.notify(title, localize_warning(warning))
             return
+        if outcome.secure:
+            self.last_secure = True
+            self.last_sentence = None  # a password field's text is not kept for the menu
         reason = outcome.reason
         copied = winio.set_clipboard(text)
         log.info("tsf -> window reason=%s | %s copied=%s", outcome.reason, outcome.detail, copied)
@@ -665,26 +674,63 @@ class App:
             translate_item(code, tr("翻成%s") % tr(name)) for code, name, _native in translation.LANGUAGES])
 
         return pystray.Icon("WhisperTyper", self._icon_image(), self._tray_title(), menu(
-            item(tr("右 Alt：開始／結束錄音　Esc：取消"), None, enabled=False),
-            item(lambda _i: tr("辨識引擎：%s") % pipeline.describe_active_asr(
-                config.get_asr(), bool(config.get_groq_key()), self.engine), None, enabled=False),
+            item(self._status_text, None, enabled=False),
+            item(self._last_sentence_text, lambda _i, _m: self._copy_last_sentence(),
+                 enabled=lambda _i: bool(self.last_sentence) and not self.last_secure),
             menu.SEPARATOR,
-            mode_item("raw"), mode_item("clean"), mode_item("ai"),
+            item(lambda _i: (tr("停止錄音（%s）") if self.session.state == "recording" else tr("開始錄音（%s）"))
+                 % tr("右 Alt"),  # the hotkey is fixed (RightAltPolicy), not a setting
+                 lambda _i, _m: self.actions.put("toggle")),
+            item(tr("取消本次輸入（Esc）"), lambda _i, _m: self.actions.put("cancel"),
+                 visible=lambda _i: self.session.state != "idle"),
+            menu.SEPARATOR,
+            mode_item("clean"), mode_item("ai"), mode_item("raw"),
             item(lambda _i: config.speak_menu_label(config.get_speak().id), speak_menu),
             item(translate_title, translate_menu, enabled=translate_usable),
             menu.SEPARATOR,
-            item(tr("允許雲端 AI 潤飾"), lambda _i, _m: self._toggle_deepseek(),
-                 checked=lambda _i: config.deepseek_enabled()),
-            item(tr("服務與金鑰…"), lambda _i, _m: self.ui.call(self.ui.show_providers, self.providers_adapter)),
-            item(tr("自訂詞彙…"), lambda _i, _m: self._open_vocabulary()),
-            item(tr("開機自動啟動"), lambda _i, _m: self._toggle_autostart(),
-                 checked=lambda _i: self._autostart_enabled()),
-            item(tr("開啟記錄檔"), lambda _i, _m: os.startfile(os.path.join(config.config_dir(), "whispertyper.log"))),
+            item(tr("設定"), menu(
+                item(tr("服務與金鑰…"), lambda _i, _m: self.ui.call(self.ui.show_providers, self.providers_adapter)),
+                item(tr("自訂詞彙…"), lambda _i, _m: self._open_vocabulary()),
+                menu.SEPARATOR,
+                item(tr("允許雲端 AI 潤飾"), lambda _i, _m: self._toggle_deepseek(),
+                     checked=lambda _i: config.deepseek_enabled()),
+                item(tr("開機自動啟動"), lambda _i, _m: self._toggle_autostart(),
+                     checked=lambda _i: self._autostart_enabled()),
+            )),
+            item(tr("疑難排解"), menu(
+                item(tr("開啟記錄檔"), lambda _i, _m: os.startfile(os.path.join(config.config_dir(), "whispertyper.log"))),
+                menu.SEPARATOR,
+                item(tr("重啟並載入程式"), lambda _i, _m: self.reload_app(),
+                     enabled=lambda _i: self.can_reload()),
+            )),
             menu.SEPARATOR,
-            item(tr("重啟並載入程式"), lambda _i, _m: self.reload_app(),
-                 enabled=lambda _i: self.can_reload()),
             item(tr("結束"), lambda _i, _m: self.quit()),
         ))
+
+    def _status_text(self, _item=None):
+        """Grey first row of the menu: state and recognition engine, e.g. "● 待命 · Groq … （雲端）"."""
+        state = {"recording": tr("錄音中"), "busy": tr("辨識中")}.get(self.session.state, tr("待命"))
+        engine = pipeline.describe_active_asr(config.get_asr(), bool(config.get_groq_key()), self.engine)
+        return "● %s · %s" % (state, engine)
+
+    LAST_SENTENCE_SHOWN = 24  # characters of the last sentence shown in the menu row
+
+    def _last_sentence_text(self, _item=None):
+        if self.last_secure:
+            return tr("上一句：（密碼欄，不顯示）")
+        if not self.last_sentence:
+            return tr("上一句：尚無")
+        text = " ".join(self.last_sentence.split())
+        if len(text) > self.LAST_SENTENCE_SHOWN:
+            text = text[:self.LAST_SENTENCE_SHOWN] + "…"
+        return tr("上一句：%s") % text
+
+    def _copy_last_sentence(self):
+        """Menu click on the last-sentence row: the whole sentence goes to the clipboard."""
+        if not self.last_sentence or self.last_secure:
+            return
+        copied = winio.set_clipboard(self.last_sentence)
+        self.notify("WhisperTyper", tr("已複製到剪貼簿") if copied else tr("未能複製到剪貼簿"))
 
     def _set_mode(self, mode):
         config.set_mode(mode)

@@ -3,6 +3,7 @@ import json
 import os
 import tempfile
 import threading
+import types
 import unittest
 
 import real_config_guard
@@ -255,7 +256,7 @@ class LastUtteranceTests(SocketBase):
     def test_last_reports_total_engines_and_result_after_work(self):
         self.run_work()
         last = self.status()["last"]
-        self.assertEqual(set(last), {"total", "asr_engine", "polish_engine", "result"})
+        self.assertEqual(set(last), {"total", "asr_engine", "polish_engine", "result", "text"})
         self.assertEqual(last["asr_engine"], "groq:whisper-large-v3")
         self.assertEqual(last["polish_engine"], "groq:qwen/qwen3.8-27b")
         self.assertEqual(last["result"], "done")
@@ -281,6 +282,84 @@ class LastUtteranceTests(SocketBase):
         with patch.object(vt, "process_text", lambda t, m, n, vocab=None, info=None: (t, None)):
             self.daemon.work()
         self.assertEqual(self.status()["last"]["asr_engine"], "local(fallback)")
+
+
+    def test_last_text_is_the_delivered_sentence_on_success(self):
+        self.run_work(text="你好世界")
+        self.assertEqual(self.status()["last"]["text"], "你好世界")
+
+    def test_last_text_is_empty_when_asr_fails(self):
+        def boom(path):
+            raise RuntimeError("asr down")
+
+        self.daemon.transcribe = boom
+        with patch.object(vt, "notify"):
+            self.daemon.work()
+        last = self.status()["last"]
+        self.assertEqual((last["result"], last["text"]), ("error", ""))
+
+    def test_last_text_is_empty_when_nothing_was_heard(self):
+        self.run_work(text="")
+        self.assertEqual(self.status()["last"]["text"], "")
+
+    def test_last_text_is_empty_when_no_speech_detected(self):
+        def transcribe(path):
+            self.daemon.last_no_speech = True
+            return ""
+
+        self.daemon.transcribe = transcribe
+        self.daemon.work()
+        last = self.status()["last"]
+        self.assertEqual((last["result"], last["text"]), ("no_speech", ""))
+
+    def test_last_text_is_empty_when_polish_raises_after_asr_heard_something(self):
+        self.daemon.transcribe = lambda path: "原始辨識"
+
+        def process(t, mode, norm, vocab=None, info=None):
+            raise RuntimeError("polish down")
+
+        with patch.object(vt, "process_text", process), patch.object(vt, "notify"):
+            self.daemon.work()
+        last = self.status()["last"]
+        self.assertEqual((last["result"], last["text"]), ("error", ""))
+
+
+    def run_real_delivery(self, ibus_result, text="我的密碼是 hunter2"):
+        """work() with the real output(): only the ibus engine and the clipboard/window are stubbed."""
+        self.daemon.transcribe = lambda path: text
+        self.daemon.ibus = types.SimpleNamespace(deliver=lambda t: ibus_result)
+        self.daemon.copy_clipboard = lambda t: True
+        with patch.object(vt, "process_text", lambda t, m, n, vocab=None, info=None: (t, None)), \
+                patch.object(vt.Daemon, "show_result_window", MagicMock()):
+            self.daemon.work()
+
+    def test_a_password_field_marks_last_secure_and_never_exposes_the_text(self):
+        self.run_real_delivery("ibus_secure")
+        raw = self.daemon.handle("status-json")
+        last = json.loads(raw)["last"]
+        self.assertIs(last["secure"], True)
+        self.assertEqual(last["text"], "")
+        self.assertNotIn("hunter2", raw)
+
+    def test_a_normal_delivery_has_no_secure_flag_and_keeps_the_text(self):
+        self.run_real_delivery("ibus_committed", text="你好世界")
+        last = self.status()["last"]
+        self.assertNotIn("secure", last)
+        self.assertEqual(last["text"], "你好世界")
+
+    def test_a_non_password_fallback_keeps_the_text_and_is_not_secure(self):
+        self.daemon.classify_for_delivery = lambda: "readonly"
+        self.run_real_delivery(None, text="唯讀欄位的句子")
+        last = self.status()["last"]
+        self.assertNotIn("secure", last)
+        self.assertEqual(last["text"], "唯讀欄位的句子")
+
+    def test_the_atspi_secure_kind_is_also_marked_secure(self):
+        self.daemon.classify_for_delivery = lambda: "secure"
+        self.run_real_delivery(None)
+        last = self.status()["last"]
+        self.assertIs(last["secure"], True)
+        self.assertEqual(last["text"], "")
 
 
 if __name__ == "__main__":

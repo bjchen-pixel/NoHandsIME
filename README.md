@@ -51,7 +51,7 @@ macOS ✅ · Linux（GNOME / IBus）✅ · Windows 基礎可用 · 免費 Groq A
 |---|---|---|---|---|---|
 | **macOS**（Apple Silicon, 14+） | Groq Whisper `large-v3`（斷網退回本機 `mlx-whisper`） | Groq Qwen（可選 DeepSeek／純本機） | ✅ **Input Method Kit（`WhisperTyperIM`）** 零奪焦直出＋原生 App 智慧分流 | **日常主力可用**。待補強：Intel Mac 相容、打包獨立安裝檔 | [mac/README.md](mac/README.md) |
 | **Linux**（Ubuntu / Zorin GNOME Wayland） | Groq Whisper `large-v3`（斷網退回本機 `faster-whisper`） | Groq Qwen（可選 DeepSeek／純本機） | ✅ **IBus 系統輸入法引擎**直出（退路 AT-SPI＋貼上） | **日常主力可用**。🙌 *Help Wanted*：KDE Plasma 與 `fcitx5` 輸入法框架支援 | [linux/README.md](linux/README.md) |
-| **Windows**（10 / 11） | Groq Whisper `large-v3`（斷網退回本機 `faster-whisper`，NVIDIA CUDA / CPU） | Groq Qwen（可選 DeepSeek／本機去贅詞） | 查焦點＋模擬 `Ctrl+V`（舊架構） | **基礎可用**。🙌 *Help Wanted*：升級 Windows **TSF（Text Services Framework）** 系統輸入法送字 | [windows/README.md](windows/README.md) |
+| **Windows**（10 / 11） | Groq Whisper `large-v3`（斷網退回本機 `faster-whisper`，NVIDIA CUDA / CPU） | Groq Qwen（可選 DeepSeek／本機去贅字） | 查焦點＋模擬 `Ctrl+V`（舊架構） | **基礎可用**。🙌 *Help Wanted*：升級 Windows **TSF（Text Services Framework）** 系統輸入法送字 | [windows/README.md](windows/README.md) |
 
 ### 未來發展方向（歡迎一起參與）
 - **🌏 亞洲多語系強化（CJK & Asian Languages）**：深化繁中、簡中、日文、韓文等亞洲語言的標點習慣、專有名詞詞庫與輸入法切換相容性。

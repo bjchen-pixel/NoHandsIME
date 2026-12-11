@@ -160,6 +160,12 @@ class WorkTranslateTests(_WorkTranslate):
         self.daemon.output.assert_called_with("我明天開會討論預算。", warning=None)
         self.assertNotIn("translated", self.daemon.last_summary)
 
+    def test_the_last_summary_carries_the_delivered_text_for_the_tray_copy_row(self):
+        self.conf["translate"] = "en"
+        with self.groq_polish(EN):
+            self.daemon.work()
+        self.assertEqual(self.daemon.last_summary["text"], self.daemon.output.call_args.args[0])
+
     def test_failed_translation_delivers_chinese_then_notifies(self):
         self.conf["translate"] = "en"
         order = []

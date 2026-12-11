@@ -32,14 +32,14 @@ class _TrayBase(_AppBase):
 class ChineseTrayTests(_TrayBase):
     def test_the_chinese_tray_menu_is_unchanged(self):
         config.set_mode("raw")  # translation needs AI mode, so the item shows why it is unavailable
+        # S13 (spec change): slimmed menu, modes in the Mac order, settings and troubleshooting in submenus.
         texts = self.texts()
-        self.assertEqual(texts[0], "右 Alt：開始／結束錄音　Esc：取消")
-        self.assertEqual(texts[1], "辨識引擎：載入中…")
-        self.assertEqual(texts[2:5], ["原文", "本機去贅詞", "AI 整理（Groq Qwen）"])
-        self.assertEqual(texts[5], "說話語言：繁體中文")
-        self.assertEqual(texts[6], "翻譯輸出（需選 AI 整理並允許雲端 AI 潤飾）")
-        self.assertEqual(texts[7:], ["允許雲端 AI 潤飾", "服務與金鑰…", "自訂詞彙…", "開機自動啟動",
-                                    "開啟記錄檔", "重啟並載入程式", "結束"])
+        self.assertEqual(texts[0], "● 待命 · 載入中…")
+        self.assertEqual(texts[1:4], ["上一句：尚無", "開始錄音（右 Alt）", "取消本次輸入（Esc）"])
+        self.assertEqual(texts[4:7], ["去贅字", "AI 整理（Groq Qwen）", "原文"])
+        self.assertEqual(texts[7], "說話語言：繁體中文")
+        self.assertEqual(texts[8], "翻譯輸出（需選 AI 整理並允許雲端 AI 潤飾）")
+        self.assertEqual(texts[9:], ["設定", "疑難排解", "結束"])
 
     def test_the_chinese_translate_submenu_and_tooltip_are_unchanged(self):
         items = self.tray()[1]
@@ -53,14 +53,15 @@ class EnglishTrayTests(_TrayBase):
 
     def test_the_tray_menu_is_english(self):
         config.set_mode("raw")
+        # S13 (spec change): slimmed menu, modes in the Mac order, settings and troubleshooting in submenus.
         texts = self.texts()
-        self.assertEqual(texts[0], "Right Alt: start / stop recording    Esc: cancel")
-        self.assertEqual(texts[1], "Recognition engine: loading…")
-        self.assertEqual(texts[2:5], ["Original", "On-device filler removal", "AI polish (Groq Qwen)"])
-        self.assertEqual(texts[5], "Spoken language: Traditional Chinese")
-        self.assertEqual(texts[6], "Translate output (choose \"AI polish\" and allow cloud AI polishing first)")
-        self.assertEqual(texts[7:], ["Allow cloud AI polishing", "Services and keys…", "Custom vocabulary…",
-                                    "Start with Windows", "Open log file", "Restart and reload", "Quit"])
+        self.assertEqual(texts[0], "● Idle · loading…")
+        self.assertEqual(texts[1:4], ["Last sentence: none yet", "Start recording (Right Alt)",
+                                      "Cancel this input (Esc)"])
+        self.assertEqual(texts[4:7], ["Clean up", "AI polish (Groq Qwen)", "Original"])
+        self.assertEqual(texts[7], "Spoken language: Traditional Chinese")
+        self.assertEqual(texts[8], "Translate output (choose \"AI polish\" and allow cloud AI polishing first)")
+        self.assertEqual(texts[9:], ["Settings", "Troubleshooting", "Quit"])
 
     def test_the_spoken_language_rows_name_chinese_in_english(self):
         speak = [i for i in self.tray()[1] if i.text.startswith("Spoken language")][0]

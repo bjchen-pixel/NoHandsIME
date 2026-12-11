@@ -5,7 +5,7 @@ from collections import namedtuple
 
 from .text_en import tr
 
-Outcome = namedtuple("Outcome", "action reason detail")
+Outcome = namedtuple("Outcome", "action reason detail secure", defaults=(False,))
 
 _KNOWN = ("inserted", "password", "no_focus", "not_active", "timeout", "error")
 # 驗證版 DLL 的舊字樣
@@ -117,7 +117,7 @@ def deliver(text, *, foreground=None, list_pipes=None, open_pipe=None, sleep=tim
         if note == "inserted":
             return Outcome("done", "", trail[-1])
         if note == "password":
-            return Outcome("window", tr("密碼或私密欄位不自動輸入"), trail[-1])
+            return Outcome("window", tr("密碼或私密欄位不自動輸入"), trail[-1], secure=True)
         if note in ("timeout", "noreply"):
             return Outcome("window", tr("輸入法沒有回應"), trail[-1])
     detail = " ".join(trail)

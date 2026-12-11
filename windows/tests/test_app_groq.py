@@ -72,8 +72,9 @@ def _load_app_module_portable():
 
 
 class FakeMenuItem:
-    def __init__(self, text, action, checked=None, radio=False, enabled=True):
+    def __init__(self, text, action, checked=None, radio=False, enabled=True, visible=True):
         self._text = text
+        self._visible = visible
         self.action = action
         self.checked = checked
         self.radio = radio
@@ -86,6 +87,10 @@ class FakeMenuItem:
     @property
     def enabled(self):
         return self._enabled(self) if callable(self._enabled) else bool(self._enabled)
+
+    @property
+    def visible(self):
+        return self._visible(self) if callable(self._visible) else bool(self._visible)
 
 
 class FakeMenu:
@@ -234,6 +239,8 @@ class AppIntegrationTests(unittest.TestCase):
         with mock.patch.dict(sys.modules, {'pystray': FakePystray}):
             icon = app._build_tray()
         by_text = {it.text: it for it in icon.menu.items if isinstance(it, FakeMenuItem)}
+        settings = by_text['設定'].action  # S13: the keys window lives in the 「設定」 submenu
+        by_text.update({it.text: it for it in settings.items if isinstance(it, FakeMenuItem)})
         self.assertIn('服務與金鑰…', by_text)
         for gone in ('辨識：Groq（雲端）', '辨識：本機', '潤飾：Groq', '潤飾：DeepSeek', '設定 Groq 金鑰…'):
             self.assertNotIn(gone, by_text)

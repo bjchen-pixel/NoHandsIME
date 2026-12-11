@@ -828,6 +828,7 @@ class LocalTranscriber:
 
 class Daemon:
     last_summary = None  # most recent work() outcome, for status-json
+    delivery_secure = False  # the last delivery was refused because the focus is a password field
 
     def __init__(self):
         from faster_whisper import WhisperModel
@@ -1022,7 +1023,7 @@ class Daemon:
         self.last_vocab = None
         self.last_key_rejected = ()
         polish_info = {"polish_engine": "none"}
-        asr_text = final_text = ""
+        asr_text = final_text = delivered = ""
         mode = get_mode()
         spoken = get_speak()  # once per sentence, like translate: a changed setting applies to the next one
         self.sentence_spoken = spoken
@@ -1055,7 +1056,9 @@ class Daemon:
             timing["polish"] = time.time() - t
             log("processed mode=%s chars=%d elapsed=%.1fs speak=%s" % (mode, len(text), timing["polish"], spoken.id))
             t = time.time()
-            result = self.output(with_sentence_end(text, spoken), warning=warning) or "done"
+            delivered = with_sentence_end(text, spoken)
+            self.delivery_secure = False
+            result = self.output(delivered, warning=warning) or "done"
             timing["deliver"] = time.time() - t
             announce_warning(warning)
         except Exception as e:
@@ -1069,7 +1072,10 @@ class Daemon:
             total = self.stop_seconds + time.time() - t_start
             asr_label = self.last_asr_engine + ("(fallback)" if self.last_asr_fallback else "")
             self.last_summary = {"total": round(total, 1), "asr_engine": asr_label,
-                                 "polish_engine": polish_info["polish_engine"], "result": result}
+                                 "polish_engine": polish_info["polish_engine"], "result": result,
+                                 "text": "" if self.delivery_secure else delivered}
+            if self.delivery_secure:  # password field: the tray shows a hidden label, the socket never carries the text
+                self.last_summary["secure"] = True
             if translate:  # the key only appears while translating, so the old summary is unchanged
                 self.last_summary["translated"] = bool(polish_info.get("translated"))
             log("timing stop=%.2fs asr=%.1fs polish=%.1fs deliver=%.1fs total=%.1fs result=%s "
@@ -1220,6 +1226,8 @@ class Daemon:
 
     def output(self, text, warning=None):
         def show(value, reason, copied):
+            if reason == fallback_reason("secure"):  # ibus_secure and the AT-SPI "secure" kind both end here
+                self.delivery_secure = True
             self.show_result_window(value, reason=reason, copied=copied)
             if copied:
                 notify(_t("📋 已複製到剪貼簿"), value + _t("\n（已複製到剪貼簿，請按 Ctrl+V 貼上）"), timeout=6000)

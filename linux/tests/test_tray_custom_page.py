@@ -164,22 +164,5 @@ class SaveTests(unittest.TestCase):
         self.assertEqual(tray.custom_save(URL, "m", "", False, daemon), (False, "不接受"))
 
 
-class LastSentenceLabelTests(unittest.TestCase):
-    def describe(self, polish_engine):
-        return tray.Tray.describe_last({"total": 1.2, "asr_engine": "local", "polish_engine": polish_engine})
-
-    def test_a_custom_polish_engine_reads_as_the_service_and_its_model_only(self):
-        self.assertEqual(self.describe("custom:llama3"), "1.2 秒（辨識 本機 · 潤飾 自訂：llama3）")
-        self.assertEqual(self.describe("custom:qwen3:8b"), "1.2 秒（辨識 本機 · 潤飾 自訂：qwen3:8b）")
-        self.assertEqual(self.describe("custom"), "1.2 秒（辨識 本機 · 潤飾 自訂）")
-
-    def test_a_local_polish_engine_reads_as_the_vendor_and_its_model_only(self):
-        self.assertEqual(self.describe("ollama:qwen3.5:4b"), "1.2 秒（辨識 本機 · 潤飾 Ollama：qwen3.5:4b）")
-        self.assertEqual(self.describe("ollama"), "1.2 秒（辨識 本機 · 潤飾 Ollama）")
-        self.assertEqual(self.describe("lmstudio:qwen3-4b"), "1.2 秒（辨識 本機 · 潤飾 LM Studio：qwen3-4b）")
-        self.assertEqual(self.describe("lmstudio"), "1.2 秒（辨識 本機 · 潤飾 LM Studio）")
-        self.assertEqual(self.describe("ollamax"), "1.2 秒（辨識 本機 · 潤飾 ollamax）")
-
-
 if __name__ == "__main__":
     unittest.main()

@@ -199,7 +199,7 @@ func backendRequest(_ url: URL) -> URLRequest {
     return request
 }
 
-class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
+class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, NSMenuDelegate {
     let instanceLock = SingleInstanceLock()
     private var isTerminating = false
     var statusItem: NSStatusItem!
@@ -219,7 +219,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     var activationMode = ActivationMode(rawValue: UserDefaults.standard.string(forKey: "activationMode") ?? "") ?? .toggle
     var settingsWindow: HotkeySettingsWindowController?
     var providersWindow: ProvidersWindowController?
-    var shortcutInfoItem: NSMenuItem!
     var localMonitor: Any?
     
     var eventTap: CFMachPort?
@@ -245,7 +244,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     var meterTimer: Timer?
     var targetPID: pid_t?
     var targetElement: AXUIElement?
-    var latestText = ""
+    var latestText: String {
+        get { lastSentence.text }
+        set { lastSentence.record(text: newValue) }
+    }
     var latestRawText = ""
     var latestDetail = ""
     var latestRequestID: UUID?
@@ -309,8 +311,17 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     /// Vendors already alerted as rejected in this run; cleared when that vendor's key is saved.
     var keyRejectionAlerted = Set<String>()
     var localModelName: String?
-    var engineInfoItem: NSMenuItem!
     var lastSentenceItem: NSMenuItem!
+    /// Text and normal title of the last-sentence row (the row briefly says 「已複製」 after a click).
+    var lastSentence = LastSentenceState(
+        placeholderTitle: NSLocalizedString("上一句：尚無", comment: ""),
+        secureTitle: NSLocalizedString("上一句：（密碼欄，不顯示）", comment: ""),
+        titleFormat: NSLocalizedString("上一句：%@", comment: ""))
+    var lastSentenceCopyFeedback: Timer?
+    var cancelMenuItem: NSMenuItem!
+    /// The two halves of the grey status line.
+    var statusText = NSLocalizedString("正在連接辨識引擎…", comment: "")
+    var engineText = NSLocalizedString("確認中…", comment: "")
 
     // Status menu items
     var statusMenuItem: NSMenuItem!
@@ -432,84 +443,154 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
         
         let menu = NSMenu()
-
-        // Status: what the app is doing and how to start it.
-        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? NSLocalizedString("開發版", comment: "")
-        let titleItem = NSMenuItem(title: "WhisperTyper \(version)", action: nil, keyEquivalent: "")
-        titleItem.isEnabled = false
-        menu.addItem(titleItem)
-        statusMenuItem = NSMenuItem(title: NSLocalizedString("狀態：正在連接辨識引擎…", comment: ""), action: nil, keyEquivalent: "")
-        statusMenuItem.isEnabled = false
-        menu.addItem(statusMenuItem)
-        shortcutInfoItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
-        shortcutInfoItem.isEnabled = false
-        menu.addItem(shortcutInfoItem)
-        engineInfoItem = NSMenuItem(title: NSLocalizedString("辨識引擎：確認中…", comment: ""), action: nil, keyEquivalent: "")
-        engineInfoItem.isEnabled = false
-        menu.addItem(engineInfoItem)
-        lastSentenceItem = NSMenuItem(title: NSLocalizedString("上一句：尚無", comment: ""), action: nil, keyEquivalent: "")
-        lastSentenceItem.isEnabled = false
-        menu.addItem(lastSentenceItem)
-
-        // Everyday actions.
-        menu.addItem(NSMenuItem.separator())
-        toggleMenuItem = NSMenuItem(title: NSLocalizedString("開始錄音", comment: ""), action: #selector(toggleRecordingFromMenu), keyEquivalent: "r")
-        toggleMenuItem.keyEquivalentModifierMask = [.control, .option]
-        menu.addItem(toggleMenuItem)
-        let cancelItem = NSMenuItem(title: NSLocalizedString("取消本次輸入", comment: ""), action: #selector(cancelCurrent), keyEquivalent: "\u{1b}")
-        cancelItem.keyEquivalentModifierMask = []
-        menu.addItem(cancelItem)
-        menu.addItem(NSMenuItem(title: NSLocalizedString("重試最後一段錄音", comment: ""), action: #selector(retryLastRecording), keyEquivalent: "t"))
-        menu.addItem(NSMenuItem(title: NSLocalizedString("最近結果…", comment: ""), action: #selector(showLatestResult), keyEquivalent: "l"))
-
-        // Polishing mode (flat checkmarked group without nonstandard indentation per Apple HIG menus.md).
-        menu.addItem(NSMenuItem.separator())
-        let modeHeader = NSMenuItem(title: NSLocalizedString("潤飾模式", comment: ""), action: nil, keyEquivalent: "")
-        modeHeader.isEnabled = false
-        menu.addItem(modeHeader)
-        cleanModeItem = NSMenuItem(title: NSLocalizedString("去贅字（規則整理）", comment: ""), action: #selector(setCleanMode), keyEquivalent: "1")
-        cleanModeItem.state = currentMode == "clean" ? .on : .off
-        menu.addItem(cleanModeItem)
-        aiModeItem = NSMenuItem(title: NSLocalizedString("AI 整理", comment: ""), action: #selector(setAiMode), keyEquivalent: "2")
-        aiModeItem.state = currentMode == "ai" ? .on : .off
-        menu.addItem(aiModeItem)
-        rawModeItem = NSMenuItem(title: NSLocalizedString("原文（不整理）", comment: ""), action: #selector(setRawMode), keyEquivalent: "3")
-        rawModeItem.state = currentMode == "raw" ? .on : .off
-        menu.addItem(rawModeItem)
-        speakMenuItem = NSMenuItem(title: NSLocalizedString("說話語言", comment: ""), action: nil, keyEquivalent: "")
-        speakMenuItem.submenu = NSMenu()
-        menu.addItem(speakMenuItem)
-        refreshSpeakUI()
-        translateMenuItem = NSMenuItem(title: NSLocalizedString("翻譯輸出", comment: ""), action: nil, keyEquivalent: "")
-        translateMenuItem.submenu = NSMenu()
-        menu.addItem(translateMenuItem)
-        refreshTranslateUI()
-
-        // Settings.
-        menu.addItem(NSMenuItem.separator())
-        autoPasteItem = NSMenuItem(title: NSLocalizedString("自動輸入到游標位置", comment: ""), action: #selector(toggleAutoPaste), keyEquivalent: "")
-        autoPasteItem.state = autoPaste ? .on : .off
-        menu.addItem(autoPasteItem)
-        menu.addItem(NSMenuItem(title: NSLocalizedString("服務與金鑰…", comment: ""), action: #selector(showProviders), keyEquivalent: ""))
-        menu.addItem(NSMenuItem(title: NSLocalizedString("自訂詞彙…", comment: ""), action: #selector(editVocabulary), keyEquivalent: ""))
-        menu.addItem(NSMenuItem(title: NSLocalizedString("快捷鍵與錄音方式…", comment: ""), action: #selector(showHotkeySettings), keyEquivalent: ","))
-
-        // Rarely needed maintenance lives in one submenu.
-        let troubleItem = NSMenuItem(title: NSLocalizedString("疑難排解", comment: ""), action: nil, keyEquivalent: "")
-        let trouble = NSMenu(title: NSLocalizedString("疑難排解", comment: ""))
-        trouble.addItem(NSMenuItem(title: NSLocalizedString("檢查辨識引擎", comment: ""), action: #selector(testTranscription), keyEquivalent: ""))
-        trouble.addItem(NSMenuItem.separator())
-        trouble.addItem(NSMenuItem(title: NSLocalizedString("清除最近結果與暫存錄音", comment: ""), action: #selector(clearRecentData), keyEquivalent: ""))
-        trouble.addItem(NSMenuItem(title: NSLocalizedString("開啟「輔助使用」設定…", comment: ""), action: #selector(openAccessibilitySettings), keyEquivalent: ""))
-        troubleItem.submenu = trouble
-        menu.addItem(troubleItem)
-
-        menu.addItem(NSMenuItem.separator())
-        menu.addItem(NSMenuItem(title: NSLocalizedString("重啟並載入程式", comment: ""), action: #selector(reloadApp), keyEquivalent: ""))
-        menu.addItem(NSMenuItem(title: NSLocalizedString("結束 WhisperTyper", comment: ""), action: #selector(quitApp), keyEquivalent: "q"))
-
+        for entry in MenuLayout.topLevel {
+            menu.addItem(makeMenuItem(entry))
+        }
+        menu.delegate = self
         statusItem.menu = menu
+        refreshStatusLine()
+        refreshToggleTitle()
+        refreshLastSentenceRow()
         refreshShortcutUI()
+    }
+
+    /// Builds one row of the status-bar menu; the order lives in `MenuLayout` (MenuModel.swift).
+    private func makeMenuItem(_ entry: MenuEntry) -> NSMenuItem {
+        switch entry {
+        case .separator:
+            return NSMenuItem.separator()
+        case .status:
+            // One grey line: dot + state + engine (refreshStatusLine fills it in).
+            statusMenuItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+            statusMenuItem.isEnabled = false
+            return statusMenuItem
+        case .lastSentence:
+            lastSentenceItem = NSMenuItem(title: lastSentence.title, action: #selector(copyLastSentence), keyEquivalent: "")
+            return lastSentenceItem
+        case .toggle:
+            toggleMenuItem = NSMenuItem(title: "", action: #selector(toggleRecordingFromMenu), keyEquivalent: "r")
+            toggleMenuItem.keyEquivalentModifierMask = [.control, .option]
+            return toggleMenuItem
+        case .cancel:
+            cancelMenuItem = NSMenuItem(title: NSLocalizedString("取消本次輸入", comment: ""), action: #selector(cancelCurrent), keyEquivalent: "\u{1b}")
+            cancelMenuItem.keyEquivalentModifierMask = []
+            cancelMenuItem.isHidden = true
+            return cancelMenuItem
+        case .retry:
+            return NSMenuItem(title: NSLocalizedString("重試最後一段錄音", comment: ""), action: #selector(retryLastRecording), keyEquivalent: "t")
+        case .modeClean:
+            cleanModeItem = NSMenuItem(title: NSLocalizedString("去贅字", comment: ""), action: #selector(setCleanMode), keyEquivalent: "1")
+            cleanModeItem.state = currentMode == "clean" ? .on : .off
+            return cleanModeItem
+        case .modeAI:
+            aiModeItem = NSMenuItem(title: NSLocalizedString("AI 整理", comment: ""), action: #selector(setAiMode), keyEquivalent: "2")
+            aiModeItem.state = currentMode == "ai" ? .on : .off
+            return aiModeItem
+        case .modeRaw:
+            rawModeItem = NSMenuItem(title: NSLocalizedString("原文", comment: ""), action: #selector(setRawMode), keyEquivalent: "3")
+            rawModeItem.state = currentMode == "raw" ? .on : .off
+            return rawModeItem
+        case .speak:
+            speakMenuItem = NSMenuItem(title: NSLocalizedString("說話語言", comment: ""), action: nil, keyEquivalent: "")
+            speakMenuItem.submenu = NSMenu()
+            refreshSpeakUI()
+            return speakMenuItem
+        case .translate:
+            translateMenuItem = NSMenuItem(title: NSLocalizedString("翻譯輸出", comment: ""), action: nil, keyEquivalent: "")
+            translateMenuItem.submenu = NSMenu()
+            refreshTranslateUI()
+            return translateMenuItem
+        case .settings:
+            return submenuItem(NSLocalizedString("設定", comment: ""), MenuLayout.settings)
+        case .troubleshooting:
+            return submenuItem(NSLocalizedString("疑難排解", comment: ""), MenuLayout.troubleshooting)
+        case .quit:
+            return NSMenuItem(title: NSLocalizedString("結束 WhisperTyper", comment: ""), action: #selector(quitApp), keyEquivalent: "q")
+        case .providers:
+            return NSMenuItem(title: NSLocalizedString("服務與金鑰…", comment: ""), action: #selector(showProviders), keyEquivalent: "")
+        case .vocabulary:
+            return NSMenuItem(title: NSLocalizedString("自訂詞彙…", comment: ""), action: #selector(editVocabulary), keyEquivalent: "")
+        case .hotkeys:
+            return NSMenuItem(title: NSLocalizedString("快捷鍵與錄音方式…", comment: ""), action: #selector(showHotkeySettings), keyEquivalent: ",")
+        case .autoPaste:
+            autoPasteItem = NSMenuItem(title: NSLocalizedString("自動輸入到游標位置", comment: ""), action: #selector(toggleAutoPaste), keyEquivalent: "")
+            autoPasteItem.state = autoPaste ? .on : .off
+            return autoPasteItem
+        case .version:
+            let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? NSLocalizedString("開發版", comment: "")
+            let item = NSMenuItem(title: "WhisperTyper \(version)", action: nil, keyEquivalent: "")
+            item.isEnabled = false
+            return item
+        case .latestResult:
+            return NSMenuItem(title: NSLocalizedString("最近結果…", comment: ""), action: #selector(showLatestResult), keyEquivalent: "l")
+        case .testEngine:
+            return NSMenuItem(title: NSLocalizedString("檢查辨識引擎", comment: ""), action: #selector(testTranscription), keyEquivalent: "")
+        case .accessibility:
+            return NSMenuItem(title: NSLocalizedString("開啟「輔助使用」設定…", comment: ""), action: #selector(openAccessibilitySettings), keyEquivalent: "")
+        case .clearData:
+            return NSMenuItem(title: NSLocalizedString("清除最近結果與暫存錄音", comment: ""), action: #selector(clearRecentData), keyEquivalent: "")
+        case .reload:
+            return NSMenuItem(title: NSLocalizedString("重啟並載入程式", comment: ""), action: #selector(reloadApp), keyEquivalent: "")
+        }
+    }
+
+    private func submenuItem(_ title: String, _ entries: [MenuEntry]) -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+        let submenu = NSMenu(title: title)
+        for entry in entries { submenu.addItem(makeMenuItem(entry)) }
+        item.submenu = submenu
+        return item
+    }
+
+    /// The grey line at the top: coloured dot, current state, recognition engine.
+    func refreshStatusLine() {
+        guard let item = statusMenuItem else { return }
+        let line = MenuStatusLine.title(status: statusText, engine: engineText)
+        let grey = NSColor.secondaryLabelColor
+        let dotColor: NSColor
+        switch StatusDot(icon: lastStatusIcon) {
+        case .green: dotColor = .systemGreen
+        case .red: dotColor = .systemRed
+        case .yellow: dotColor = .systemYellow
+        }
+        let attributed = NSMutableAttributedString(string: line, attributes: [.foregroundColor: grey, .font: NSFont.menuFont(ofSize: 0)])
+        attributed.addAttribute(.foregroundColor, value: dotColor, range: NSRange(location: 0, length: 1))
+        item.title = line
+        item.attributedTitle = attributed
+    }
+
+    /// 「開始錄音（右 ⌥）」 / 「停止錄音（右 ⌥）」; the hotkey name is the configurable one.
+    func refreshToggleTitle() {
+        toggleMenuItem?.title = ToggleRow.title(isRecording: isRecording, hotkey: shortcut.display,
+                                                start: NSLocalizedString("開始錄音（%@）", comment: ""),
+                                                stop: NSLocalizedString("停止錄音（%@）", comment: ""))
+    }
+
+    func refreshCancelRow() {
+        cancelMenuItem?.isHidden = CancelRow.isHidden(isRecording: isRecording, isTranscribing: isTranscribing, hasPendingPaste: pendingPasteRequest != nil)
+    }
+
+    /// Opening the menu always shows the current state, whatever changed since the last status update.
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        refreshCancelRow()
+        refreshToggleTitle()
+    }
+
+    func refreshLastSentenceRow(copied: Bool = false) {
+        lastSentenceItem?.title = lastSentence.displayTitle(copied: copied, copiedTitle: NSLocalizedString("上一句：已複製", comment: ""))
+    }
+
+    /// Click on 「上一句」: the whole last result goes to the clipboard; the row says so for a moment.
+    @objc func copyLastSentence() {
+        guard let payload = lastSentence.copyPayload else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(payload, forType: .string)
+        appLog("Last sentence copied from the menu")
+        refreshLastSentenceRow(copied: true)
+        lastSentenceCopyFeedback?.invalidate()
+        lastSentenceCopyFeedback = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: false) { [weak self] _ in
+            self?.refreshLastSentenceRow()
+        }
     }
 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
@@ -517,6 +598,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         switch menuItem.action {
         case #selector(cancelCurrent):
             return busy
+        case #selector(copyLastSentence):
+            return lastSentence.isClickable
         case #selector(retryLastRecording):
             guard !busy, let url = lastRecordingURL else { return false }
             return FileManager.default.fileExists(atPath: url.path)
@@ -532,11 +615,12 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     func refreshEngineUI() {
         guard let asr = asrSetting else {
             // Older backend without the "asr" field: leave the toggle usable, say nothing false.
-            engineInfoItem?.title = backendAvailable ? NSLocalizedString("辨識引擎：已連線", comment: "") : NSLocalizedString("辨識引擎：未連線", comment: "")
+            engineText = backendAvailable ? NSLocalizedString("引擎已連線", comment: "") : NSLocalizedString("引擎未連線", comment: "")
+            refreshStatusLine()
             return
         }
-        let local = String(format: NSLocalizedString("本機 %@", comment: ""), localModelName.map { ($0 as NSString).lastPathComponent } ?? "Whisper")
-        engineInfoItem?.title = asr == "groq" ? String(format: NSLocalizedString("辨識引擎：Groq（雲端），失敗時退回%@", comment: ""), local) : String(format: NSLocalizedString("辨識引擎：%@", comment: ""), local)
+        engineText = asr == "groq" ? NSLocalizedString("Groq（雲端）", comment: "") : String(format: NSLocalizedString("本機 %@", comment: ""), localModelName.map { ($0 as NSString).lastPathComponent } ?? "Whisper")
+        refreshStatusLine()
         aiModeItem?.title = String(format: NSLocalizedString("AI 整理（%@）", comment: ""), providerOptions.polish.label(for: polishSetting))
         providersWindow?.update(asr: asr, polish: polishSetting ?? "groq", keys: keyInfo, custom: customState, locals: localStates)
     }
@@ -900,7 +984,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     func refreshShortcutUI() {
-        shortcutInfoItem.title = String(format: NSLocalizedString("快捷鍵：%@ · %@", comment: ""), shortcut.display, activationMode.title)
+        refreshToggleTitle()
         statusItem.button?.toolTip = "WhisperTyper · \(shortcut.display) · \(activationMode.title)"
     }
 
@@ -960,12 +1044,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     func updateStatus(icon: String, text: String) {
         DispatchQueue.main.async {
             self.applyStatusIcon(icon)
-            self.statusMenuItem.title = String(format: NSLocalizedString("狀態：%@", comment: ""), text)
-            if self.isRecording {
-                self.toggleMenuItem.title = NSLocalizedString("停止並送出", comment: "")
-            } else {
-                self.toggleMenuItem.title = NSLocalizedString("開始錄音", comment: "")
-            }
+            self.statusText = text
+            self.refreshStatusLine()
+            self.refreshToggleTitle()
+            self.refreshCancelRow()
         }
     }
 
@@ -1005,7 +1087,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 guard let self = self else { return }
                 if ready {
                     if !quietWhenAlreadyReady {
-                        self.updateStatus(icon: "🎙️", text: String(format: NSLocalizedString("引擎已就緒 · %@ 開始", comment: ""), self.shortcut.display))
+                        self.updateStatus(icon: "🎙️", text: NSLocalizedString("待命", comment: ""))
                     }
                 } else if self.backendAvailable && self.backendVersion < 2 {
                     self.updateStatus(icon: "⚠️", text: NSLocalizedString("舊版引擎仍在執行，請先結束舊版再啟動", comment: ""))
@@ -1130,7 +1212,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                     sem.wait()
                     if alive {
                         DispatchQueue.main.async {
-                            self.updateStatus(icon: "🎙️", text: String(format: NSLocalizedString("引擎已就緒 · %@ 開始", comment: ""), self.shortcut.display))
+                            self.updateStatus(icon: "🎙️", text: NSLocalizedString("待命", comment: ""))
                         }
                         return
                     }
@@ -1525,7 +1607,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                     self.showFailure(NSLocalizedString("未偵測到可辨識語音", comment: "")); return
                 }
-                self.latestText = text
                 self.latestRawText = json["raw_text"] as? String ?? text
                 self.latestRequestID = id
                 let latency = json["latency"] as? Double ?? 0
@@ -1543,8 +1624,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 let engines = (asrLabel.isEmpty ? "" : String(format: NSLocalizedString("辨識 %@ · ", comment: ""), asrLabel)) + (polishLabel.isEmpty ? "" : String(format: NSLocalizedString("整理 %@ · ", comment: ""), polishLabel))
                     + (translated ? String(format: NSLocalizedString("翻成%@ · ", comment: ""), translateLabel ?? translateRequested ?? "") : "")
                 self.latestDetail = engines + String(format: NSLocalizedString("%.2f 秒。", comment: ""), latency) + (warning ?? NSLocalizedString("原文與結果均已保留。", comment: ""))
-                let translateTail = translated ? String(format: NSLocalizedString(" · 翻成%@", comment: ""), translateLabel ?? "") : (translateFailed ? NSLocalizedString(" · 翻譯失敗", comment: "") : "")
-                self.lastSentenceItem?.title = String(format: NSLocalizedString("上一句：%.1f 秒（辨識 %@ · 潤飾 %@%@）", comment: ""), latency, asrLabel.isEmpty ? "—" : asrLabel, polishLabel.isEmpty ? NSLocalizedString("不整理", comment: "") : polishLabel, translateTail)
+                self.lastSentence.record(text: text)
+                self.refreshLastSentenceRow()
                 appLog("Engines: asr=\(asrEngine) polish=\(polishEngine) latency=\(latency)")
                 appLog("Transcription accepted: request=\(id) mode=\(requestedMode) autoPaste=\(self.autoPaste)")
                 if self.autoPaste {
@@ -1649,10 +1730,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     @objc func clearRecentData() {
         guard !isRecording && !isTranscribing else { return }
         if let url = lastRecordingURL { ProjectPaths.removeTemporaryRecording(url) }
-        lastRecordingURL = nil; lastRecordingTarget = nil; latestText = ""; latestRawText = ""; latestDetail = ""; latestRequestID = nil
+        lastRecordingURL = nil; lastRecordingTarget = nil; lastSentence.clear(); latestRawText = ""; latestDetail = ""; latestRequestID = nil
         targetPID = nil; targetElement = nil; gate.cancel(); pendingPasteRequest = nil
         resultWindow.close()
         fallbackWindow?.clear()
+        refreshLastSentenceRow()
         updateStatus(icon: "🎙️", text: NSLocalizedString("最近結果與暫存錄音已清除", comment: ""))
     }
 
@@ -1697,6 +1779,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     func showDeliveryFallback(_ text: String, requestID: UUID, reason: String, pasteDispatched: Bool = false, focus: DeliveryFocus? = nil) {
         guard gate.canDeliver(requestID) else { return }
         if pendingPasteRequest == requestID { pendingPasteRequest = nil }
+        if focus?.isSecure == true { lastSentence.recordSecure(); refreshLastSentenceRow() }  // password field: the menu row hides it
         let copied = copyText(text)
         latestDetail += String(format: pasteDispatched ? NSLocalizedString(" 已送出貼上，但無法確認輸入欄位：%@。%@", comment: "") : NSLocalizedString(" 自動輸入未送出：%@。%@", comment: ""), reason, copied ? NSLocalizedString("已複製到剪貼簿。", comment: "") : NSLocalizedString("未能複製。", comment: ""))
         updateStatus(icon: "📄", text: copied ? NSLocalizedString("已複製到剪貼簿 · 可直接貼上", comment: "") : NSLocalizedString("辨識文字已顯示 · 請按複製重試", comment: ""))

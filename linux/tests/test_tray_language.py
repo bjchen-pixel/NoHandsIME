@@ -57,7 +57,7 @@ class MenuLabelTests(unittest.TestCase):
             self.assertEqual([tray.state_label(s) for s in ("idle", "recording", "busy", "offline")],
                              ["Idle", "Recording", "Recognizing", "Starting"])
             self.assertEqual([tray.mode_label(m) for m in ("raw", "clean", "ai")],
-                             ["Original", "On-device filler removal", "AI polish"])
+                             ["Original", "Clean up", "AI polish"])
         with linux_text.forced("zh"):
             self.assertEqual(tray.polish_mode_label("groq"), "AI 整理（Groq Qwen）")
             self.assertEqual(tray.polish_toggle_label("groq"), "允許 AI 潤飾（Groq）")
@@ -66,7 +66,7 @@ class MenuLabelTests(unittest.TestCase):
             self.assertEqual(tray.polish_warning({"id": "x", "needs_key": True}, {}), "⚠ 尚未設定金鑰")
             self.assertEqual([tray.state_label(s) for s in ("idle", "recording", "busy", "offline")],
                              ["待命", "錄音中", "辨識中", "服務啟動中"])
-            self.assertEqual([tray.mode_label(m) for m in ("raw", "clean", "ai")], ["原文", "本機去贅詞", "AI 整理"])
+            self.assertEqual([tray.mode_label(m) for m in ("raw", "clean", "ai")], ["原文", "去贅字", "AI 整理"])
 
 
 class RefreshTextTests(unittest.TestCase):
@@ -74,28 +74,17 @@ class RefreshTextTests(unittest.TestCase):
         t = make_tray()
         with linux_text.forced("en"):
             t.refresh(dict(IDLE, state="recording", engine="Groq"))
-        t.status.set_label.assert_called_with("WhisperTyper · Recording")
-        t.engine.set_label.assert_called_with("Recognition engine: Groq")
+        t.status.set_label.assert_called_with("● Recording · Groq")
         t.last.set_label.assert_called_with("Last sentence: —")
-        t.toggle.set_label.assert_called_with("Stop recording and recognize")
+        t.toggle.set_label.assert_called_with("Stop recording (Henkan)")
 
     def test_status_lines_in_chinese_are_unchanged(self):
         t = make_tray()
         with linux_text.forced("zh"):
             t.refresh(dict(IDLE, state="recording", engine="Groq"))
-        t.status.set_label.assert_called_with("WhisperTyper · 錄音中")
-        t.engine.set_label.assert_called_with("辨識引擎：Groq")
+        t.status.set_label.assert_called_with("● 錄音中 · Groq")
         t.last.set_label.assert_called_with("上一句：—")
-        t.toggle.set_label.assert_called_with("結束錄音並辨識")
-
-    def test_last_sentence_in_english(self):
-        last = {"total": 1.5, "asr_engine": "local(fallback)", "polish_engine": "rules", "translated": True}
-        with linux_text.forced("en"):
-            self.assertEqual(tray.Tray.describe_last(last),
-                             "1.5 s (recognition on-device (Groq failed) · polish rules (AI did not respond) · translated)")
-        with linux_text.forced("zh"):
-            self.assertEqual(tray.Tray.describe_last(last),
-                             "1.5 秒（辨識 本機（Groq 失敗） · 潤飾 規則（AI 未回應） · 已翻譯）")
+        t.toggle.set_label.assert_called_with("停止錄音（変換）")
 
 
 class SubmenuRowTests(unittest.TestCase):
@@ -148,15 +137,15 @@ def build_tray_menu():
     return labels
 
 
-ZH_MENU = ["WhisperTyper · 待命", "辨識引擎：載入中…", "上一句：—", "変換：開始／結束錄音", "開始錄音", "取消錄音",
-           "原文", "本機去贅詞", "AI 整理", "說話語言：繁體中文", "繁體中文", "English", "翻譯輸出：關閉", "關閉", "翻成英文",
-           "翻成日文", "翻成韓文", "允許 AI 潤飾（Groq）", "自訂詞彙…", "服務與金鑰…", "登入後自動啟動", "查看記錄",
+ZH_MENU = ["● 待命 · 載入中…", "上一句：—", "開始錄音（変換）", "取消錄音",
+           "原文", "去贅字", "AI 整理", "說話語言：繁體中文", "繁體中文", "English", "翻譯輸出：關閉", "關閉", "翻成英文",
+           "翻成日文", "翻成韓文", "允許 AI 潤飾（Groq）", "自訂詞彙…", "服務與金鑰…", "設定", "疑難排解", "登入後自動啟動", "查看記錄",
            "重啟並載入程式", "結束 WhisperTyper"]
-EN_MENU = ["WhisperTyper · Idle", "Recognition engine: loading…", "Last sentence: —", "Henkan key: start / stop recording",
-           "Start recording", "Cancel recording", "Original", "On-device filler removal", "AI polish",
+EN_MENU = ["● Idle · loading…", "Last sentence: —",
+           "Start recording (Henkan)", "Cancel recording", "Original", "Clean up", "AI polish",
            "Spoken language: Traditional Chinese", "Traditional Chinese", "English", "Translate output: Off", "Off",
            "Translate to English", "Translate to Japanese", "Translate to Korean", "Allow AI polish (Groq)",
-           "Custom vocabulary…", "Services and keys…", "Start at login", "View log", "Restart and reload",
+           "Custom vocabulary…", "Services and keys…", "Settings", "Troubleshooting", "Start at login", "View log", "Restart and reload",
            "Quit WhisperTyper"]
 
 
