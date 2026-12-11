@@ -21,10 +21,10 @@ Chrome、VS Code、Electron アプリにも入力でき、クリップボード�
 
 [![tests](https://github.com/bjchen-pixel/NoHandsIME/actions/workflows/test.yml/badge.svg)](https://github.com/bjchen-pixel/NoHandsIME/actions/workflows/test.yml) [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue.svg)](LICENSE)
 
-macOS ✅ · Linux（GNOME / IBus）✅ · Windows 基本機能のみ · 無料の Groq API · 完全オフラインモードあり · GPL-3.0
+macOS ✅ · Linux（GNOME / IBus）✅ · Windows ✅ · 無料の Groq API · 完全オフラインモードあり · GPL-3.0
 *Powered by OpenAI Whisper & Groq（非公式プロジェクト）*
 
-> **現在の対応言語について：** 文章の整形と出力は**台湾華語（繁体字中国語）向けに調整**されており、日本語で話しても現状は繁体字中国語向けの処理がかかります。v1.3.0 からは「翻訳出力」で、中国語で話して英語・日本語・韓国語で入力できます。v1.4.0 からは**英語での口述**にも対応し、メニューはシステムの言語に従います（中国語以外のシステムでは英語表示）。日本語での口述や簡体字中国語の出力はロードマップにあります。以下で説明する「OS の入力メソッド経由で確定入力する仕組み」自体は言語に依存しないので、日本語への対応にご協力いただける方を歓迎します。
+> **現在の対応言語について：** 文章の整形と出力は**台湾華語（繁体字中国語）向けに調整**されており、日本語で話しても現状は繁体字中国語向けの処理がかかります。v1.3.0 からは「翻訳出力」で、中国語で話して英語・日本語・韓国語で入力できます。v1.4.1 からは**英語での口述**にも対応し、メニューはシステムの言語に従います（中国語以外のシステムでは英語表示）。日本語での口述や簡体字中国語の出力はロードマップにあります。以下で説明する「OS の入力メソッド経由で確定入力する仕組み」自体は言語に依存しないので、日本語への対応にご協力いただける方を歓迎します。
 
 
 ---
@@ -37,9 +37,9 @@ macOS ✅ · Linux（GNOME / IBus）✅ · Windows 基本機能のみ · 無料�
 
 1. **ホットキーを 1 回押して話し始め、もう 1 回押して終了。**
 2. **高速なクラウド認識＋文章整形**（Groq Whisper `large-v3` と Qwen による整形。ネットワークが切れたらローカルのオフラインモデルに自動で切り替え。ユーザー辞書と同音異字の修正に対応）。
-3. **OS 標準の入力メソッドフレームワーク（Linux の `IBus`、macOS の `Input Method Kit`）を通じてカーソル位置に直接確定入力**し、数ミリ秒以内に元の入力メソッドへ自動で戻します。クリップボードを汚さず、パスワード欄に誤入力することもありません。
+3. **OS 標準の入力メソッドフレームワーク（Linux の `IBus`、macOS の `Input Method Kit`、Windows の `TSF`）を通じてカーソル位置に直接確定入力**し、数ミリ秒以内に元の入力メソッドへ自動で戻します。クリップボードを汚さず、パスワード欄に誤入力することもありません。
 4. **翻訳出力（v1.3.0）**：メニューの「Translate output」（中国語画面では「翻譯輸出」）で英語・日本語・韓国語を選び、中国語で話すと、カーソル位置に訳文が直接入ります（翻訳に失敗したときは中国語のまま送り、通知します）。
-5. **英語で口述、英語の画面（v1.4.0）**：メニューの「Spoken language」（話す言語）を English にすると、英語でそのまま口述できます（中国語に変換されず、半角の句読点、文末に自動でスペース）。メニュー、通知、設定画面、インストーラーはシステムの言語に従い、中国語のシステムでは中国語、それ以外では英語で表示されます。
+5. **英語で口述、英語の画面（v1.4.1）**：メニューの「Spoken language」（話す言語）を English にすると、英語でそのまま口述できます（中国語に変換されず、半角の句読点、文末に自動でスペース）。メニュー、通知、設定画面、インストーラーはシステムの言語に従い、中国語のシステムでは中国語、それ以外では英語で表示されます。
 
 ---
 
@@ -51,7 +51,7 @@ macOS ✅ · Linux（GNOME / IBus）✅ · Windows 基本機能のみ · 無料�
 |---|---|---|---|---|---|
 | **macOS**（Apple Silicon、14 以降） | Groq Whisper `large-v3`（オフライン時はローカルの `mlx-whisper`） | Groq Qwen（DeepSeek／ルールのみも選択可） | ✅ **Input Method Kit（`WhisperTyperIM`）** でフォーカスを奪わず直接入力。Apple 純正アプリはスマートペースト | **常用可能**。今後：Intel Mac 対応、単体インストーラー | [mac/README.md](mac/README.md) |
 | **Linux**（Ubuntu / Zorin、GNOME Wayland） | Groq Whisper `large-v3`（オフライン時はローカルの `faster-whisper`） | Groq Qwen（DeepSeek／ルールのみも選択可） | ✅ **IBus エンジン**で直接入力（代替経路：AT-SPI＋貼り付け） | **常用可能**。🙌 *Help Wanted*：KDE Plasma と `fcitx5` への対応 | [linux/README.md](linux/README.md) |
-| **Windows**（10 / 11） | Groq Whisper `large-v3`（オフライン時はローカルの `faster-whisper`、NVIDIA CUDA / CPU） | Groq Qwen（DeepSeek／ルールのみも選択可） | フォーカス確認＋擬似 `Ctrl+V`（旧方式） | **基本機能のみ**。🙌 *Help Wanted*：Windows **TSF（Text Services Framework）** による入力への移行 | [windows/README.md](windows/README.md) |
+| **Windows**（10 / 11） | Groq Whisper `large-v3`（オフライン時はローカルの `faster-whisper`、NVIDIA CUDA / CPU） | Groq Qwen（DeepSeek／ルールのみも選択可） | ✅ **TSF（Text Services Framework）テキストサービス**で直接入力、普段の IME と併用で切り替え不要（v1.4.1 から。入力できない場合はクリップボード＋通知） | **利用可能**。🙌 *Help Wanted*：32 ビットアプリ、管理者として実行中のアプリ | [windows/README.md](windows/README.md) |
 
 各プラットフォームの説明文書は現在、繁体字中国語のみです。
 

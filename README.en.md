@@ -21,10 +21,10 @@ It types into Chrome, VS Code and Electron apps, leaves your clipboard alone, an
 
 [![tests](https://github.com/bjchen-pixel/NoHandsIME/actions/workflows/test.yml/badge.svg)](https://github.com/bjchen-pixel/NoHandsIME/actions/workflows/test.yml) [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue.svg)](LICENSE)
 
-macOS ✅ · Linux (GNOME / IBus) ✅ · Windows: basic · Free Groq API · Fully offline mode · GPL-3.0
+macOS ✅ · Linux (GNOME / IBus) ✅ · Windows ✅ · Free Groq API · Fully offline mode · GPL-3.0
 *Powered by OpenAI Whisper & Groq (unofficial project)*
 
-> **Language scope today:** text clean-up and output are tuned for **Taiwanese Mandarin (Traditional Chinese)**. Since v1.3.0, Translate output lets you speak Mandarin and type English, Japanese or Korean. Since v1.4.0 you can also **dictate in English**, and the menus follow your system language (English unless the system is Chinese). Simplified Chinese output and dictating in Japanese or Korean are on the roadmap. The IME-based delivery described below is language-agnostic, and help adapting it to other languages is very welcome.
+> **Language scope today:** text clean-up and output are tuned for **Taiwanese Mandarin (Traditional Chinese)**. Since v1.3.0, Translate output lets you speak Mandarin and type English, Japanese or Korean. Since v1.4.1 you can also **dictate in English**, and the menus follow your system language (English unless the system is Chinese). Simplified Chinese output and dictating in Japanese or Korean are on the roadmap. The IME-based delivery described below is language-agnostic, and help adapting it to other languages is very welcome.
 
 
 ---
@@ -37,9 +37,9 @@ Most open-source voice-typing tools were built for plain English keyboards: they
 
 1. **Press the hotkey once to talk, press it again to stop.**
 2. **Fast cloud recognition plus clean-up** (Groq Whisper `large-v3` and a Qwen clean-up pass; falls back to an offline local model when the network is down; custom vocabulary and homophone fixes).
-3. **The text is committed through the OS input-method framework** (Linux `IBus`, macOS `Input Method Kit`) right at the cursor, then the tool switches back to your usual input method within milliseconds. No clipboard pollution, and nothing is typed into password fields.
+3. **The text is committed through the OS input-method framework** (Linux `IBus`, macOS `Input Method Kit`, Windows `TSF`) right at the cursor, then the tool switches back to your usual input method within milliseconds. No clipboard pollution, and nothing is typed into password fields.
 4. **Translate output (v1.3.0):** pick English, Japanese or Korean under "Translate output" in the menu, speak Mandarin, and the translation appears at the cursor (if translation fails, the Mandarin text is sent and you get a notice).
-5. **Dictate in English, English interface (v1.4.0):** set "Spoken language" to English in the menu and speak English: it is not turned into Chinese, punctuation stays half-width, and each sentence ends with a space. Menus, notices, settings pages and the Windows installer follow your system language: Chinese on a Chinese system, English otherwise.
+5. **Dictate in English, English interface (v1.4.1):** set "Spoken language" to English in the menu and speak English: it is not turned into Chinese, punctuation stays half-width, and each sentence ends with a space. Menus, notices, settings pages and the Windows installer follow your system language: Chinese on a Chinese system, English otherwise.
 
 ---
 
@@ -51,7 +51,7 @@ This is a tool the author uses every day and shares as open source. The platform
 |---|---|---|---|---|---|
 | **macOS** (Apple Silicon, 14+) | Groq Whisper `large-v3` (offline fallback: local `mlx-whisper`) | Groq Qwen (or DeepSeek / rules only) | ✅ **Input Method Kit (`WhisperTyperIM`)**, no focus stealing; native Apple apps use a smart paste path | **Daily driver.** To do: Intel Mac support, standalone installer | [mac/README.md](mac/README.md) |
 | **Linux** (Ubuntu / Zorin, GNOME on Wayland) | Groq Whisper `large-v3` (offline fallback: local `faster-whisper`) | Groq Qwen (or DeepSeek / rules only) | ✅ **IBus engine** (fallback: AT-SPI + paste) | **Daily driver.** 🙌 *Help wanted:* KDE Plasma and `fcitx5` support | [linux/README.md](linux/README.md) |
-| **Windows** (10 / 11) | Groq Whisper `large-v3` (offline fallback: local `faster-whisper`, NVIDIA CUDA / CPU) | Groq Qwen (or DeepSeek / rules only) | Focus check + simulated `Ctrl+V` (older design) | **Basic.** 🙌 *Help wanted:* deliver text through a Windows **TSF (Text Services Framework)** text service | [windows/README.md](windows/README.md) |
+| **Windows** (10 / 11) | Groq Whisper `large-v3` (offline fallback: local `faster-whisper`, NVIDIA CUDA / CPU) | Groq Qwen (or DeepSeek / rules only) | ✅ **TSF (Text Services Framework) text service**, running alongside your IME with no switching (since v1.4.1; if it cannot type, the text goes to the clipboard with a notice) | **Usable.** 🙌 *Help wanted:* 32-bit apps, apps running as administrator | [windows/README.md](windows/README.md) |
 
 The per-platform READMEs are in Traditional Chinese for now.
 

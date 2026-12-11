@@ -21,10 +21,10 @@ Chrome、VS Code、Electron 程序都能输入，不改你的剪贴板，也不�
 
 [![tests](https://github.com/bjchen-pixel/NoHandsIME/actions/workflows/test.yml/badge.svg)](https://github.com/bjchen-pixel/NoHandsIME/actions/workflows/test.yml) [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue.svg)](LICENSE)
 
-macOS ✅ · Linux（GNOME / IBus）✅ · Windows 基本可用 · 免费 Groq API · 可完全离线 · GPL-3.0
+macOS ✅ · Linux（GNOME / IBus）✅ · Windows ✅ · 免费 Groq API · 可完全离线 · GPL-3.0
 *Powered by OpenAI Whisper & Groq（非官方项目）*
 
-> **目前的语言范围：** 文字整理与输出是针对**台湾普通话（繁体中文）**调校的，输出会转成台湾繁体与台湾用语。从 v1.3.0 起，“翻译输出”可以讲中文、直接打出英文、日文或韩文；从 v1.4.0 起也可以**直接用英文口述**，菜单跟随系统语言（系统是中文时显示中文，其他一律英文）。简体中文输出与用日文、韩文口述还在规划中。下面介绍的“通过系统输入法上屏”与语言无关，欢迎一起把它适配到简体中文和其他语言。
+> **目前的语言范围：** 文字整理与输出是针对**台湾普通话（繁体中文）**调校的，输出会转成台湾繁体与台湾用语。从 v1.3.0 起，“翻译输出”可以讲中文、直接打出英文、日文或韩文；从 v1.4.1 起也可以**直接用英文口述**，菜单跟随系统语言（系统是中文时显示中文，其他一律英文）。简体中文输出与用日文、韩文口述还在规划中。下面介绍的“通过系统输入法上屏”与语言无关，欢迎一起把它适配到简体中文和其他语言。
 
 
 ---
@@ -37,9 +37,9 @@ macOS ✅ · Linux（GNOME / IBus）✅ · Windows 基本可用 · 免费 Groq A
 
 1. **按一下快捷键开始说话，再按一下结束。**
 2. **云端高速识别＋口语整理**（Groq Whisper `large-v3` ＋ Qwen 整理；断网时自动退回本机离线模型；支持自定义词汇与同音字纠正）。
-3. **通过操作系统标准输入法框架（Linux `IBus`、macOS `Input Method Kit`）把文字直接上屏到光标位置**，几毫秒内自动切回你原本在用的输入法；不污染剪贴板，也不会在密码框里误输入。
+3. **通过操作系统标准输入法框架（Linux `IBus`、macOS `Input Method Kit`、Windows `TSF`）把文字直接上屏到光标位置**，几毫秒内自动切回你原本在用的输入法；不污染剪贴板，也不会在密码框里误输入。
 4. **翻译输出（v1.3.0）**：在菜单“翻译输出”里选英文、日文或韩文，开口说中文，光标处就直接出现译文（翻译失败时照样送出中文并提醒）。
-5. **说英文、英文界面（v1.4.0）**：把菜单“说话语言”改成英文，就能直接用英文口述（不会被转成中文、用半角标点、句尾自动补空格）；菜单、通知、设置页和安装程序跟随系统语言，系统是中文时显示中文，其他语言一律显示英文。
+5. **说英文、英文界面（v1.4.1）**：把菜单“说话语言”改成英文，就能直接用英文口述（不会被转成中文、用半角标点、句尾自动补空格）；菜单、通知、设置页和安装程序跟随系统语言，系统是中文时显示中文，其他语言一律显示英文。
 
 ---
 
@@ -51,7 +51,7 @@ macOS ✅ · Linux（GNOME / IBus）✅ · Windows 基本可用 · 免费 Groq A
 |---|---|---|---|---|---|
 | **macOS**（Apple Silicon, 14+） | Groq Whisper `large-v3`（断网退回本机 `mlx-whisper`） | Groq Qwen（可选 DeepSeek／仅规则整理） | ✅ **Input Method Kit（`WhisperTyperIM`）** 不抢焦点直接上屏；苹果原生应用走智能粘贴 | **日常主力可用**。待补强：Intel Mac 兼容、独立安装包 | [mac/README.md](mac/README.md) |
 | **Linux**（Ubuntu / Zorin GNOME Wayland） | Groq Whisper `large-v3`（断网退回本机 `faster-whisper`） | Groq Qwen（可选 DeepSeek／仅规则整理） | ✅ **IBus 输入法引擎**直接上屏（退路：AT-SPI＋粘贴） | **日常主力可用**。🙌 *Help Wanted*：KDE Plasma 与 `fcitx5` 输入法框架支持 | [linux/README.md](linux/README.md) |
-| **Windows**（10 / 11） | Groq Whisper `large-v3`（断网退回本机 `faster-whisper`，NVIDIA CUDA / CPU） | Groq Qwen（可选 DeepSeek／仅规则整理） | 检查焦点＋模拟 `Ctrl+V`（旧架构） | **基本可用**。🙌 *Help Wanted*：改用 Windows **TSF（Text Services Framework）** 系统输入法上屏 | [windows/README.md](windows/README.md) |
+| **Windows**（10 / 11） | Groq Whisper `large-v3`（断网退回本机 `faster-whisper`，NVIDIA CUDA / CPU） | Groq Qwen（可选 DeepSeek／仅规则整理） | ✅ **TSF（Text Services Framework）文字服务**直接上屏，和微软输入法并存、不用切换（v1.4.1 起；上屏失败时放剪贴板＋提示窗口） | **可用**。🙌 *Help Wanted*：32 位程序、以管理员身份运行的程序 | [windows/README.md](windows/README.md) |
 
 各平台的说明文件目前只有繁体中文版。
 

@@ -21,7 +21,7 @@ Chrome、VS Code、Electron 程式都打得進去，不改你的剪貼簿，不�
 
 [![tests](https://github.com/bjchen-pixel/NoHandsIME/actions/workflows/test.yml/badge.svg)](https://github.com/bjchen-pixel/NoHandsIME/actions/workflows/test.yml) [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue.svg)](LICENSE)
 
-macOS ✅ · Linux（GNOME / IBus）✅ · Windows 基礎可用 · 免費 Groq API · 可完全離線 · GPL-3.0  
+macOS ✅ · Linux（GNOME / IBus）✅ · Windows ✅ · 免費 Groq API · 可完全離線 · GPL-3.0  
 *Powered by OpenAI Whisper & Groq（非官方專案）*
 
 > **English speakers:** see **[README.en.md](README.en.md)**. Issues and PRs in English are welcome.
@@ -37,9 +37,9 @@ macOS ✅ · Linux（GNOME / IBus）✅ · Windows 基礎可用 · 免費 Groq A
 
 1. **按一下熱鍵說話，再按一下結束**。
 2. **雲端高速辨識＋台灣口語潤飾**（Groq Whisper `large-v3` ＋ Qwen 潤飾，斷網自動退回本機離線模型；支援自訂詞彙與同音字修正）。
-3. **透過作業系統標準輸入法框架（Linux `IBus`、macOS `Input Method Kit`）直接把字送進游標位置**，幾毫秒內自動切回你原本正在用的注音／英文／日文輸入法，不污染剪貼簿、也不在密碼欄誤送文字。
+3. **透過作業系統標準輸入法框架（Linux `IBus`、macOS `Input Method Kit`、Windows `TSF`）直接把字送進游標位置**，幾毫秒內自動切回你原本正在用的注音／英文／日文輸入法，不污染剪貼簿、也不在密碼欄誤送文字。
 4. **翻譯輸出（v1.3.0）**：選單的「翻譯輸出」選英文、日文或韓文，開口講中文，游標處就直接出現譯文（翻譯失敗時照樣送出中文並提醒）。
-5. **說英文、英文介面（v1.4.0）**：選單的「說話語言」改成英文，就能直接口述英文（不會被轉成中文、用半形標點、句尾自動補空格）；選單、通知、設定頁與安裝程式跟著系統語言，系統是中文顯示中文，其他語言一律顯示英文。
+5. **說英文、英文介面（v1.4.1）**：選單的「說話語言」改成英文，就能直接口述英文（不會被轉成中文、用半形標點、句尾自動補空格）；選單、通知、設定頁與安裝程式跟著系統語言，系統是中文顯示中文，其他語言一律顯示英文。
 
 ---
 
@@ -51,7 +51,7 @@ macOS ✅ · Linux（GNOME / IBus）✅ · Windows 基礎可用 · 免費 Groq A
 |---|---|---|---|---|---|
 | **macOS**（Apple Silicon, 14+） | Groq Whisper `large-v3`（斷網退回本機 `mlx-whisper`） | Groq Qwen（可選 DeepSeek／純本機） | ✅ **Input Method Kit（`WhisperTyperIM`）** 零奪焦直出＋原生 App 智慧分流 | **日常主力可用**。待補強：Intel Mac 相容、打包獨立安裝檔 | [mac/README.md](mac/README.md) |
 | **Linux**（Ubuntu / Zorin GNOME Wayland） | Groq Whisper `large-v3`（斷網退回本機 `faster-whisper`） | Groq Qwen（可選 DeepSeek／純本機） | ✅ **IBus 系統輸入法引擎**直出（退路 AT-SPI＋貼上） | **日常主力可用**。🙌 *Help Wanted*：KDE Plasma 與 `fcitx5` 輸入法框架支援 | [linux/README.md](linux/README.md) |
-| **Windows**（10 / 11） | Groq Whisper `large-v3`（斷網退回本機 `faster-whisper`，NVIDIA CUDA / CPU） | Groq Qwen（可選 DeepSeek／本機去贅字） | 查焦點＋模擬 `Ctrl+V`（舊架構） | **基礎可用**。🙌 *Help Wanted*：升級 Windows **TSF（Text Services Framework）** 系統輸入法送字 | [windows/README.md](windows/README.md) |
+| **Windows**（10 / 11） | Groq Whisper `large-v3`（斷網退回本機 `faster-whisper`，NVIDIA CUDA / CPU） | Groq Qwen（可選 DeepSeek／本機去贅字） | ✅ **TSF（Text Services Framework）文字服務**直出，跟微軟注音並存不用切換（v1.4.1 起；送不進去時放剪貼簿＋提示視窗） | **可用**。🙌 *Help Wanted*：32 位元程式支援、以系統管理員執行的程式 | [windows/README.md](windows/README.md) |
 
 ### 未來發展方向（歡迎一起參與）
 - **🌏 亞洲多語系強化（CJK & Asian Languages）**：深化繁中、簡中、日文、韓文等亞洲語言的標點習慣、專有名詞詞庫與輸入法切換相容性。
