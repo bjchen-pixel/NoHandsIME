@@ -1,6 +1,8 @@
 """Settings and API key lookup for WhisperTyper (Windows)."""
 import os
 
+from .text_en import tr
+
 
 def config_dir():
     home = os.environ.get('WHISPERTYPER_HOME')
@@ -81,6 +83,32 @@ def get_translate():
     """Language code from translate=en|ja|ko|off, or None (missing, off or unknown)."""
     import translation  # repo root, on sys.path once whispertyper_win is imported
     return translation.parse(read_config().get('translate'))
+
+
+def get_speak():
+    """The spoken-language table entry from speak=<id>; zh-TW when missing, blank or unknown."""
+    import languages  # repo root, on sys.path once whispertyper_win is imported
+    return languages.parse(read_config().get('speak'))
+
+
+def set_speak(value):
+    import languages
+    if not isinstance(value, str) or value not in [entry.id for entry in languages.SPOKEN]:
+        raise ValueError('speak must be one of: %s' % ', '.join(entry.id for entry in languages.SPOKEN))
+    _write_value('speak', value)
+
+
+def speak_menu_label(setting):
+    """Menu text of the spoken-language switch: 「說話語言：English」."""
+    import languages
+    return tr('說話語言：%s') % tr(languages.parse(setting).label)
+
+
+def speak_badge(setting):
+    """EN-style tray badge for a spoken language other than zh-TW; empty for zh-TW."""
+    import languages
+    entry = languages.parse(setting)
+    return '' if entry.id == languages.DEFAULT else entry.id.split('-')[0].upper()
 
 
 def set_translate(value):

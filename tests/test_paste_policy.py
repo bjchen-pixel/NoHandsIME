@@ -4,11 +4,14 @@ No AT-SPI, ydotool, wl-copy, or desktop session is used. Only a confirmed
 editable text role is pasted. Unknown focus, web documents, readonly fields,
 passwords, buttons, and the desktop keep the text and open the fallback.
 """
+import os
 import sys
 import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "linux"))
+os.environ["LC_ALL"] = "zh_TW.UTF-8"  # these cases assert the Chinese UI wording
+os.environ.pop("LANGUAGE", None)  # LANGUAGE would outrank LC_ALL
 import voicetyper as vt
 
 

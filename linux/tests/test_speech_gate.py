@@ -2,6 +2,8 @@ import importlib.util
 import os
 import tempfile
 import unittest
+
+import zh_ui  # noqa: F401  (fixes the UI language to Chinese for the wording pinned here)
 import wave
 from pathlib import Path
 from unittest.mock import MagicMock, patch

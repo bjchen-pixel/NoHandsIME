@@ -7,6 +7,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 import cloud_asr
 import cloud_polish
+import languages
 import pipeline
 import text_processing
 import vocabulary
@@ -256,6 +257,23 @@ class VocabOrBuiltinTest(unittest.TestCase):
     def test_loaded_vocabulary_is_returned_unchanged(self):
         loaded = vocabulary.Vocabulary(["Groq"], [], [("a", "b")], [])
         self.assertIs(pipeline.vocab_or_builtin(loaded), loaded)
+
+
+class VocabOrBuiltinSpokenTest(unittest.TestCase):
+    def test_english_builtin_words_are_the_ascii_ones_only(self):
+        v = pipeline.vocab_or_builtin(None, languages.parse("en"))
+        self.assertEqual(v.words, [w for w in cloud_asr.DEFAULT_VOCABULARY if w.isascii()])
+        for chinese in ("視窗", "潤飾", "程式"):
+            self.assertNotIn(chinese, v.words)
+        self.assertIn("Claude Code", v.words)
+
+    def test_traditional_chinese_builtin_words_are_all_of_them(self):
+        v = pipeline.vocab_or_builtin(None, languages.parse("zh-TW"))
+        self.assertEqual(v.words, list(cloud_asr.DEFAULT_VOCABULARY))
+
+    def test_a_loaded_vocabulary_is_kept_whatever_the_language(self):
+        loaded = vocabulary.Vocabulary(["視窗"], [], [], [])
+        self.assertIs(pipeline.vocab_or_builtin(loaded, languages.parse("en")), loaded)
 
 
 class FakeTranscriber:

@@ -4,6 +4,8 @@ import os
 import sys
 import tempfile
 import unittest
+
+import zh_ui  # noqa: F401  (fixes the UI language to Chinese for the wording pinned here)
 import urllib.error
 from pathlib import Path
 from unittest.mock import MagicMock, patch

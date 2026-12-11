@@ -63,7 +63,7 @@ class FloatingHUD: NSObject {
         label.font = NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .medium)
         label.alignment = .left
         label.lineBreakMode = .byTruncatingTail
-        label.stringValue = "準備就緒"
+        label.stringValue = NSLocalizedString("準備就緒", comment: "")
         visualEffect.addSubview(label)
 
         window.contentView = visualEffect
@@ -82,7 +82,7 @@ class FloatingHUD: NSObject {
         for (prefix, symbol, color) in prefixes where rawText.hasPrefix(prefix) {
             return (symbol, color, String(rawText.dropFirst(prefix.count)))
         }
-        if rawText.contains("剪貼簿") || rawText.contains("⌘V") {
+        if rawText.contains(NSLocalizedString("剪貼簿", comment: "")) || rawText.contains("⌘V") {
             return ("doc.on.clipboard", .labelColor, rawText)
         }
         return ("waveform", .secondaryLabelColor, rawText)
@@ -191,6 +191,14 @@ func appLog(_ msg: String) {
 }
 
 // MARK: - App Delegate
+/// A request to the local backend. It carries the UI language in use (the localization the app actually shows), so the
+/// backend words its labels and messages the same way; the header is on every request, GET /health included.
+func backendRequest(_ url: URL) -> URLRequest {
+    var request = URLRequest(url: url)
+    request.setValue(Bundle.main.preferredLocalizations.first ?? "zh-Hant", forHTTPHeaderField: "X-UI-Language")
+    return request
+}
+
 class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     let instanceLock = SingleInstanceLock()
     private var isTerminating = false
@@ -227,7 +235,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     var networkSession = URLSession.shared
     static let pasteEventTag: Int64 = 0x57545950
     var deliveryPasteboard: NSPasteboard { NSPasteboard.general }
-    var targetCaptureReason = "尚未擷取輸入位置"
+    var targetCaptureReason = NSLocalizedString("尚未擷取輸入位置", comment: "")
     var lastRecordingTarget: (pid: pid_t?, element: AXUIElement?, reason: String)?
     
     var audioFileURL = ProjectPaths.recordings.appendingPathComponent(UUID().uuidString + ".wav")
@@ -279,8 +287,13 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     let translateURL = URL(string: "http://127.0.0.1:50123/translate")!
     /// translate= from /health: "off" or a language id; the server owns the value (config file).
     var translateSetting = "off"
-    var translateLanguages: [(id: String, label: String)] = [("en", "英文"), ("ja", "日文"), ("ko", "韓文")]
+    var translateLanguages: [(id: String, label: String)] = [("en", NSLocalizedString("英文", comment: "")), ("ja", NSLocalizedString("日文", comment: "")), ("ko", NSLocalizedString("韓文", comment: ""))]
     var translateMenuItem: NSMenuItem!
+    let speakURL = URL(string: "http://127.0.0.1:50123/speak")!
+    /// speak= from /health: the language the user dictates in; the server owns the value (config file).
+    var speakSetting = "zh-TW"
+    var speakLanguages: [(id: String, label: String)] = [("zh-TW", NSLocalizedString("繁體中文", comment: "")), ("en", "English")]
+    var speakMenuItem: NSMenuItem!
     var asrSetting: String?
     var polishSetting: String?
     /// Vendor rows for the providers window, from /health (Groq + DeepSeek until a newer server says otherwise).
@@ -380,26 +393,31 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         switch icon {
         case "🔴":
             symbolName = "waveform"
-            accessibilityLabel = "WhisperTyper 錄音中"
+            accessibilityLabel = NSLocalizedString("WhisperTyper 錄音中", comment: "")
         case "⏳", "⚡":
             symbolName = "ellipsis.circle"
-            accessibilityLabel = "WhisperTyper 處理中"
+            accessibilityLabel = NSLocalizedString("WhisperTyper 處理中", comment: "")
         case "⚠️":
             symbolName = "exclamationmark.triangle"
-            accessibilityLabel = "WhisperTyper 注意事項"
+            accessibilityLabel = NSLocalizedString("WhisperTyper 注意事項", comment: "")
         case "📄":
             symbolName = "doc.on.clipboard"
-            accessibilityLabel = "WhisperTyper 已複製到剪貼簿"
+            accessibilityLabel = NSLocalizedString("WhisperTyper 已複製到剪貼簿", comment: "")
         default:
             symbolName = "mic"
-            accessibilityLabel = "WhisperTyper 語音輸入"
+            accessibilityLabel = NSLocalizedString("WhisperTyper 語音輸入", comment: "")
         }
         if let image = NSImage(systemSymbolName: symbolName, accessibilityDescription: accessibilityLabel) {
             image.isTemplate = true
             button.image = image
             button.imagePosition = .imageLeading
             // Translate mode shows its language next to the mic, so it is never left on unnoticed.
-            button.title = translateSetting == "off" ? "" : " " + translateSetting.uppercased()
+            // Translation only applies when speaking zh-TW; for another spoken language the badge shows that language.
+            if speakSetting != "zh-TW" {
+                button.title = " " + (speakSetting.split(separator: "-").first.map(String.init) ?? speakSetting).uppercased()
+            } else {
+                button.title = translateSetting == "off" ? "" : " " + translateSetting.uppercased()
+            }
         } else {
             button.image = nil
             button.title = icon
@@ -416,75 +434,79 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let menu = NSMenu()
 
         // Status: what the app is doing and how to start it.
-        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "開發版"
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? NSLocalizedString("開發版", comment: "")
         let titleItem = NSMenuItem(title: "WhisperTyper \(version)", action: nil, keyEquivalent: "")
         titleItem.isEnabled = false
         menu.addItem(titleItem)
-        statusMenuItem = NSMenuItem(title: "狀態：正在連接辨識引擎…", action: nil, keyEquivalent: "")
+        statusMenuItem = NSMenuItem(title: NSLocalizedString("狀態：正在連接辨識引擎…", comment: ""), action: nil, keyEquivalent: "")
         statusMenuItem.isEnabled = false
         menu.addItem(statusMenuItem)
         shortcutInfoItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
         shortcutInfoItem.isEnabled = false
         menu.addItem(shortcutInfoItem)
-        engineInfoItem = NSMenuItem(title: "辨識引擎：確認中…", action: nil, keyEquivalent: "")
+        engineInfoItem = NSMenuItem(title: NSLocalizedString("辨識引擎：確認中…", comment: ""), action: nil, keyEquivalent: "")
         engineInfoItem.isEnabled = false
         menu.addItem(engineInfoItem)
-        lastSentenceItem = NSMenuItem(title: "上一句：尚無", action: nil, keyEquivalent: "")
+        lastSentenceItem = NSMenuItem(title: NSLocalizedString("上一句：尚無", comment: ""), action: nil, keyEquivalent: "")
         lastSentenceItem.isEnabled = false
         menu.addItem(lastSentenceItem)
 
         // Everyday actions.
         menu.addItem(NSMenuItem.separator())
-        toggleMenuItem = NSMenuItem(title: "開始錄音", action: #selector(toggleRecordingFromMenu), keyEquivalent: "r")
+        toggleMenuItem = NSMenuItem(title: NSLocalizedString("開始錄音", comment: ""), action: #selector(toggleRecordingFromMenu), keyEquivalent: "r")
         toggleMenuItem.keyEquivalentModifierMask = [.control, .option]
         menu.addItem(toggleMenuItem)
-        let cancelItem = NSMenuItem(title: "取消本次輸入", action: #selector(cancelCurrent), keyEquivalent: "\u{1b}")
+        let cancelItem = NSMenuItem(title: NSLocalizedString("取消本次輸入", comment: ""), action: #selector(cancelCurrent), keyEquivalent: "\u{1b}")
         cancelItem.keyEquivalentModifierMask = []
         menu.addItem(cancelItem)
-        menu.addItem(NSMenuItem(title: "重試最後一段錄音", action: #selector(retryLastRecording), keyEquivalent: "t"))
-        menu.addItem(NSMenuItem(title: "最近結果…", action: #selector(showLatestResult), keyEquivalent: "l"))
+        menu.addItem(NSMenuItem(title: NSLocalizedString("重試最後一段錄音", comment: ""), action: #selector(retryLastRecording), keyEquivalent: "t"))
+        menu.addItem(NSMenuItem(title: NSLocalizedString("最近結果…", comment: ""), action: #selector(showLatestResult), keyEquivalent: "l"))
 
         // Polishing mode (flat checkmarked group without nonstandard indentation per Apple HIG menus.md).
         menu.addItem(NSMenuItem.separator())
-        let modeHeader = NSMenuItem(title: "潤飾模式", action: nil, keyEquivalent: "")
+        let modeHeader = NSMenuItem(title: NSLocalizedString("潤飾模式", comment: ""), action: nil, keyEquivalent: "")
         modeHeader.isEnabled = false
         menu.addItem(modeHeader)
-        cleanModeItem = NSMenuItem(title: "去贅字（規則整理）", action: #selector(setCleanMode), keyEquivalent: "1")
+        cleanModeItem = NSMenuItem(title: NSLocalizedString("去贅字（規則整理）", comment: ""), action: #selector(setCleanMode), keyEquivalent: "1")
         cleanModeItem.state = currentMode == "clean" ? .on : .off
         menu.addItem(cleanModeItem)
-        aiModeItem = NSMenuItem(title: "AI 整理", action: #selector(setAiMode), keyEquivalent: "2")
+        aiModeItem = NSMenuItem(title: NSLocalizedString("AI 整理", comment: ""), action: #selector(setAiMode), keyEquivalent: "2")
         aiModeItem.state = currentMode == "ai" ? .on : .off
         menu.addItem(aiModeItem)
-        rawModeItem = NSMenuItem(title: "原文（不整理）", action: #selector(setRawMode), keyEquivalent: "3")
+        rawModeItem = NSMenuItem(title: NSLocalizedString("原文（不整理）", comment: ""), action: #selector(setRawMode), keyEquivalent: "3")
         rawModeItem.state = currentMode == "raw" ? .on : .off
         menu.addItem(rawModeItem)
-        translateMenuItem = NSMenuItem(title: "翻譯輸出", action: nil, keyEquivalent: "")
+        speakMenuItem = NSMenuItem(title: NSLocalizedString("說話語言", comment: ""), action: nil, keyEquivalent: "")
+        speakMenuItem.submenu = NSMenu()
+        menu.addItem(speakMenuItem)
+        refreshSpeakUI()
+        translateMenuItem = NSMenuItem(title: NSLocalizedString("翻譯輸出", comment: ""), action: nil, keyEquivalent: "")
         translateMenuItem.submenu = NSMenu()
         menu.addItem(translateMenuItem)
         refreshTranslateUI()
 
         // Settings.
         menu.addItem(NSMenuItem.separator())
-        autoPasteItem = NSMenuItem(title: "自動輸入到游標位置", action: #selector(toggleAutoPaste), keyEquivalent: "")
+        autoPasteItem = NSMenuItem(title: NSLocalizedString("自動輸入到游標位置", comment: ""), action: #selector(toggleAutoPaste), keyEquivalent: "")
         autoPasteItem.state = autoPaste ? .on : .off
         menu.addItem(autoPasteItem)
-        menu.addItem(NSMenuItem(title: "服務與金鑰…", action: #selector(showProviders), keyEquivalent: ""))
-        menu.addItem(NSMenuItem(title: "自訂詞彙…", action: #selector(editVocabulary), keyEquivalent: ""))
-        menu.addItem(NSMenuItem(title: "快捷鍵與錄音方式…", action: #selector(showHotkeySettings), keyEquivalent: ","))
+        menu.addItem(NSMenuItem(title: NSLocalizedString("服務與金鑰…", comment: ""), action: #selector(showProviders), keyEquivalent: ""))
+        menu.addItem(NSMenuItem(title: NSLocalizedString("自訂詞彙…", comment: ""), action: #selector(editVocabulary), keyEquivalent: ""))
+        menu.addItem(NSMenuItem(title: NSLocalizedString("快捷鍵與錄音方式…", comment: ""), action: #selector(showHotkeySettings), keyEquivalent: ","))
 
         // Rarely needed maintenance lives in one submenu.
-        let troubleItem = NSMenuItem(title: "疑難排解", action: nil, keyEquivalent: "")
-        let trouble = NSMenu(title: "疑難排解")
-        trouble.addItem(NSMenuItem(title: "檢查辨識引擎", action: #selector(testTranscription), keyEquivalent: ""))
+        let troubleItem = NSMenuItem(title: NSLocalizedString("疑難排解", comment: ""), action: nil, keyEquivalent: "")
+        let trouble = NSMenu(title: NSLocalizedString("疑難排解", comment: ""))
+        trouble.addItem(NSMenuItem(title: NSLocalizedString("檢查辨識引擎", comment: ""), action: #selector(testTranscription), keyEquivalent: ""))
         trouble.addItem(NSMenuItem.separator())
-        trouble.addItem(NSMenuItem(title: "清除最近結果與暫存錄音", action: #selector(clearRecentData), keyEquivalent: ""))
-        trouble.addItem(NSMenuItem(title: "開啟「輔助使用」設定…", action: #selector(openAccessibilitySettings), keyEquivalent: ""))
+        trouble.addItem(NSMenuItem(title: NSLocalizedString("清除最近結果與暫存錄音", comment: ""), action: #selector(clearRecentData), keyEquivalent: ""))
+        trouble.addItem(NSMenuItem(title: NSLocalizedString("開啟「輔助使用」設定…", comment: ""), action: #selector(openAccessibilitySettings), keyEquivalent: ""))
         troubleItem.submenu = trouble
         menu.addItem(troubleItem)
 
         menu.addItem(NSMenuItem.separator())
-        menu.addItem(NSMenuItem(title: "重啟並載入程式", action: #selector(reloadApp), keyEquivalent: ""))
-        menu.addItem(NSMenuItem(title: "結束 WhisperTyper", action: #selector(quitApp), keyEquivalent: "q"))
+        menu.addItem(NSMenuItem(title: NSLocalizedString("重啟並載入程式", comment: ""), action: #selector(reloadApp), keyEquivalent: ""))
+        menu.addItem(NSMenuItem(title: NSLocalizedString("結束 WhisperTyper", comment: ""), action: #selector(quitApp), keyEquivalent: "q"))
 
         statusItem.menu = menu
         refreshShortcutUI()
@@ -510,12 +532,12 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     func refreshEngineUI() {
         guard let asr = asrSetting else {
             // Older backend without the "asr" field: leave the toggle usable, say nothing false.
-            engineInfoItem?.title = backendAvailable ? "辨識引擎：已連線" : "辨識引擎：未連線"
+            engineInfoItem?.title = backendAvailable ? NSLocalizedString("辨識引擎：已連線", comment: "") : NSLocalizedString("辨識引擎：未連線", comment: "")
             return
         }
-        let local = "本機 " + (localModelName.map { ($0 as NSString).lastPathComponent } ?? "Whisper")
-        engineInfoItem?.title = asr == "groq" ? "辨識引擎：Groq（雲端），失敗時退回\(local)" : "辨識引擎：\(local)"
-        aiModeItem?.title = "AI 整理（\(providerOptions.polish.label(for: polishSetting))）"
+        let local = String(format: NSLocalizedString("本機 %@", comment: ""), localModelName.map { ($0 as NSString).lastPathComponent } ?? "Whisper")
+        engineInfoItem?.title = asr == "groq" ? String(format: NSLocalizedString("辨識引擎：Groq（雲端），失敗時退回%@", comment: ""), local) : String(format: NSLocalizedString("辨識引擎：%@", comment: ""), local)
+        aiModeItem?.title = String(format: NSLocalizedString("AI 整理（%@）", comment: ""), providerOptions.polish.label(for: polishSetting))
         providersWindow?.update(asr: asr, polish: polishSetting ?? "groq", keys: keyInfo, custom: customState, locals: localStates)
     }
 
@@ -524,12 +546,14 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     func refreshTranslateUI() {
         guard let item = translateMenuItem, let submenu = item.submenu else { return }
         let label = translateLanguages.first { $0.id == translateSetting }?.label
-        let usable = currentMode == "ai"
-        item.title = usable ? "翻譯輸出：" + (label.map { "翻成\($0)" } ?? "關閉")
-            : "翻譯輸出（需選「AI 整理」）"
+        let speakLabel = speakLanguages.first { $0.id == speakSetting }?.label ?? speakSetting
+        let usable = currentMode == "ai" && speakSetting == "zh-TW"
+        item.title = speakSetting != "zh-TW" ? String(format: NSLocalizedString("翻譯輸出（說%@時不適用）", comment: ""), speakLabel)
+            : usable ? String(format: NSLocalizedString("翻譯輸出：%@", comment: ""), label.map { String(format: NSLocalizedString("翻成%@", comment: ""), $0) } ?? NSLocalizedString("關閉", tableName: "State", comment: ""))
+            : NSLocalizedString("翻譯輸出（需選「AI 整理」）", comment: "")
         item.isEnabled = usable
         submenu.removeAllItems()
-        for (id, title) in [("off", "關閉")] + translateLanguages.map({ ($0.id, "翻成" + $0.label) }) {
+        for (id, title) in [("off", NSLocalizedString("關閉", tableName: "State", comment: ""))] + translateLanguages.map({ ($0.id, String(format: NSLocalizedString("翻成%@", comment: ""), $0.label)) }) {
             let row = NSMenuItem(title: title, action: #selector(selectTranslate(_:)), keyEquivalent: "")
             row.representedObject = id
             row.target = self
@@ -537,6 +561,38 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             submenu.addItem(row)
         }
         applyStatusIcon(lastStatusIcon)
+    }
+
+    /// The 「說話語言」 submenu: one row per language in the server's table, checkmark on the saved value.
+    func refreshSpeakUI() {
+        guard let item = speakMenuItem, let submenu = item.submenu else { return }
+        let label = speakLanguages.first { $0.id == speakSetting }?.label ?? speakSetting
+        item.title = String(format: NSLocalizedString("說話語言：%@", comment: ""), label)
+        submenu.removeAllItems()
+        for language in speakLanguages {
+            let row = NSMenuItem(title: language.label, action: #selector(selectSpeak(_:)), keyEquivalent: "")
+            row.representedObject = language.id
+            row.target = self
+            row.state = language.id == speakSetting ? .on : .off
+            submenu.addItem(row)
+        }
+        refreshTranslateUI()
+    }
+
+    @objc func selectSpeak(_ sender: NSMenuItem) {
+        guard let id = sender.representedObject as? String else { return }
+        postJSON(speakURL, ["speak": id]) { [weak self] status, json in
+            guard let self = self else { return }
+            if status == 200, let applied = json?["speak"] as? String {
+                self.speakSetting = applied
+                appLog("speak setting changed: \(applied)")
+                let label = self.speakLanguages.first { $0.id == applied }?.label ?? applied
+                self.showHUD(String(format: NSLocalizedString("下一句起：說%@", comment: ""), label), autoHideAfter: 1.5)
+            } else {
+                self.showHUD("⚠️ " + (json?["error"] as? String ?? NSLocalizedString("切換失敗，辨識引擎未回應", comment: "")), autoHideAfter: 2.5)
+            }
+            self.refreshSpeakUI()
+        }
     }
 
     @objc func selectTranslate(_ sender: NSMenuItem) {
@@ -547,9 +603,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 self.translateSetting = applied
                 appLog("translate setting changed: \(applied)")
                 let label = self.translateLanguages.first { $0.id == applied }?.label
-                self.showHUD(label.map { "下一句起：翻成\($0)" } ?? "翻譯輸出：關閉", autoHideAfter: 1.5)
+                self.showHUD(label.map { String(format: NSLocalizedString("下一句起：翻成%@", comment: ""), $0) } ?? NSLocalizedString("翻譯輸出：關閉", comment: ""), autoHideAfter: 1.5)
             } else {
-                self.showHUD("⚠️ " + (json?["error"] as? String ?? "切換失敗，辨識引擎未回應"), autoHideAfter: 2.5)
+                self.showHUD("⚠️ " + (json?["error"] as? String ?? NSLocalizedString("切換失敗，辨識引擎未回應", comment: "")), autoHideAfter: 2.5)
             }
             self.refreshTranslateUI()
         }
@@ -557,7 +613,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     func postJSON(_ url: URL, _ body: [String: String], timeout: TimeInterval = 15,
                   completion: @escaping (Int, [String: Any]?) -> Void) {
-        var req = URLRequest(url: url)
+        var req = backendRequest(url)
         req.httpMethod = "POST"
         req.timeoutInterval = timeout
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -605,7 +661,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     /// GET a JSON object from the local server; (status, json) on the main thread, (0, nil) when unreachable.
     func getJSON(_ url: URL, timeout: TimeInterval, completion: @escaping (Int, [String: Any]?) -> Void) {
-        var request = URLRequest(url: url)
+        var request = backendRequest(url)
         request.timeoutInterval = timeout
         networkSession.dataTask(with: request) { data, response, _ in
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
@@ -658,7 +714,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     /// GET /custom_polish: the saved address and model, for the side text and the page.
     func refreshCustomState(then done: (() -> Void)? = nil) {
-        var request = URLRequest(url: URL(string: "http://127.0.0.1:50123/custom_polish")!)
+        var request = backendRequest(URL(string: "http://127.0.0.1:50123/custom_polish")!)
         request.timeoutInterval = 3
         networkSession.dataTask(with: request) { [weak self] data, response, _ in
             let ok = (response as? HTTPURLResponse)?.statusCode == 200
@@ -751,18 +807,18 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     /// POST one setting (asr= / polish=) and re-render; on failure the window snaps back to the old value.
     func selectSetting(url: URL?, field: String, value: String, completion: ((Bool, String) -> Void)? = nil) {
-        guard let url = url else { completion?(false, "切換失敗"); return }
+        guard let url = url else { completion?(false, NSLocalizedString("切換失敗", comment: "")); return }
         postJSON(url, [field: value]) { [weak self] status, json in
             guard let self = self else { return }
             if status == 200, let applied = json?[field] as? String {
                 if field == "asr" { self.asrSetting = applied } else { self.polishSetting = applied }
                 appLog("\(field) setting changed: \(applied)")
-                let name = field == "asr" ? ["groq": "Groq 雲端辨識", "local": "本機辨識（不送雲端）"][applied]
+                let name = field == "asr" ? ["groq": NSLocalizedString("Groq 雲端辨識", comment: ""), "local": NSLocalizedString("本機辨識（不送雲端）", comment: "")][applied]
                     : self.providerOptions.polish.first { $0.id == applied }?.label
-                self.showHUD("下一句起：\(name ?? applied)", autoHideAfter: 1.5)
+                self.showHUD(String(format: NSLocalizedString("下一句起：%@", comment: ""), name ?? applied), autoHideAfter: 1.5)
                 completion?(true, "")
             } else {
-                let message = json?["error"] as? String ?? "切換失敗，辨識引擎未回應"
+                let message = json?["error"] as? String ?? NSLocalizedString("切換失敗，辨識引擎未回應", comment: "")
                 self.showHUD("⚠️ " + message, autoHideAfter: 2.5)
                 completion?(false, message)
             }
@@ -784,24 +840,24 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             saveURL = URL(string: "http://127.0.0.1:50123/provider_key/\(vendor)")!
         }
         let alert = NSAlert()
-        alert.messageText = "設定 \(name) 金鑰"
+        alert.messageText = String(format: NSLocalizedString("設定 %@ 金鑰", comment: ""), name)
         alert.informativeText = providerOptions.keyDialogMessage(vendor: vendor, name: name)
         let field = NSSecureTextField(frame: NSRect(x: 0, y: 26, width: 420, height: 24))
         field.placeholderString = providerOptions.keyDialogPlaceholder(vendor: vendor)
-        let hint = NSTextField(labelWithString: "尚未輸入")
+        let hint = NSTextField(labelWithString: NSLocalizedString("尚未輸入", comment: ""))
         hint.frame = NSRect(x: 0, y: 0, width: 420, height: 20)
         hint.textColor = .secondaryLabelColor
         let box = NSView(frame: NSRect(x: 0, y: 0, width: 420, height: 52))
         box.addSubview(field); box.addSubview(hint)
         alert.accessoryView = box
-        alert.addButton(withTitle: "儲存"); alert.addButton(withTitle: "取消")
+        alert.addButton(withTitle: NSLocalizedString("儲存", comment: "")); alert.addButton(withTitle: NSLocalizedString("取消", comment: ""))
         let save = alert.buttons[0]
         save.isEnabled = false
         let observer = GroqKeyFieldObserver { [weak self] raw in
             guard let self = self else { return }
             self.postJSON(checkURL, ["key": raw]) { _, json in
                 guard field.stringValue == raw else { return }  // stale reply for older text
-                hint.stringValue = json?["message"] as? String ?? "辨識引擎未回應，無法檢查"
+                hint.stringValue = json?["message"] as? String ?? NSLocalizedString("辨識引擎未回應，無法檢查", comment: "")
                 save.isEnabled = json?["valid"] as? Bool == true
             }
         }
@@ -813,7 +869,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let raw = field.stringValue
         field.stringValue = ""
         guard response == .alertFirstButtonReturn, !raw.isEmpty else { return }
-        showHUD("正在儲存並驗證金鑰…")
+        showHUD(NSLocalizedString("正在儲存並驗證金鑰…", comment: ""))
         postJSON(saveURL, ["key": raw]) { [weak self] status, json in
             let done = NSAlert()
             if status == 200, json?["success"] as? Bool == true {
@@ -826,15 +882,15 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 self?.keyInfo[vendor] = info
                 self?.keyRejectionAlerted.remove(vendor)  // a new key gets a fresh warning if it fails too
                 switch verified {
-                case true?: done.messageText = "金鑰已儲存，可以使用"
-                case false?: done.messageText = "金鑰已儲存，但 \(name) 拒絕了這把金鑰"
-                case nil: done.messageText = "金鑰已儲存，但暫時連不上 \(name)，尚未驗證"
+                case true?: done.messageText = NSLocalizedString("金鑰已儲存，可以使用", comment: "")
+                case false?: done.messageText = String(format: NSLocalizedString("金鑰已儲存，但 %@ 拒絕了這把金鑰", comment: ""), name)
+                case nil: done.messageText = String(format: NSLocalizedString("金鑰已儲存，但暫時連不上 %@，尚未驗證", comment: ""), name)
                 }
-                done.informativeText = (json?["message"] as? String ?? "") + "\n下一句起生效。"
+                done.informativeText = (json?["message"] as? String ?? "") + NSLocalizedString("\n下一句起生效。", comment: "")
             } else {
                 appLog("\(name) key save rejected: status=\(status)")
-                done.messageText = "金鑰沒有儲存"
-                done.informativeText = json?["error"] as? String ?? "辨識引擎未回應，請稍後再試。"
+                done.messageText = NSLocalizedString("金鑰沒有儲存", comment: "")
+                done.informativeText = json?["error"] as? String ?? NSLocalizedString("辨識引擎未回應，請稍後再試。", comment: "")
             }
             FloatingHUD.shared.hide()
             self?.refreshEngineUI()
@@ -844,13 +900,13 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     func refreshShortcutUI() {
-        shortcutInfoItem.title = "快捷鍵：\(shortcut.display) · \(activationMode.title)"
+        shortcutInfoItem.title = String(format: NSLocalizedString("快捷鍵：%@ · %@", comment: ""), shortcut.display, activationMode.title)
         statusItem.button?.toolTip = "WhisperTyper · \(shortcut.display) · \(activationMode.title)"
     }
 
     @objc func showHotkeySettings() {
         guard !isRecording && !isTranscribing && pendingPasteRequest == nil else {
-            self.showHUD("請先結束或取消本次輸入，再調整設定", autoHideAfter: 2); return
+            self.showHUD(NSLocalizedString("請先結束或取消本次輸入，再調整設定", comment: ""), autoHideAfter: 2); return
         }
         if settingsWindow == nil { settingsWindow = HotkeySettingsWindowController() }
         settingsWindow?.onSave = { [weak self] binding, mode in
@@ -863,14 +919,14 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     func applyHotkeySettings(_ binding: KeyBinding, mode: ActivationMode) -> Bool {
         guard binding.isValid else { return false }
         guard !isRecording && !isTranscribing && pendingPasteRequest == nil else {
-            showHUD("請先結束或取消本次輸入，再儲存快捷鍵", autoHideAfter: 2)
+            showHUD(NSLocalizedString("請先結束或取消本次輸入，再儲存快捷鍵", comment: ""), autoHideAfter: 2)
             return false
         }
         shortcut = binding; activationMode = mode; keyState.reset(); hardwareKeyDown = false
         preferences.set(try? JSONEncoder().encode(binding), forKey: "recordingShortcut")
         preferences.set(mode.rawValue, forKey: "activationMode")
         refreshShortcutUI()
-        showHUD("已設定 \(binding.display) · \(mode == .toggle ? "按一下切換" : "按住說話")", autoHideAfter: 2)
+        showHUD(String(format: NSLocalizedString("已設定 %@ · %@", comment: ""), binding.display, mode == .toggle ? NSLocalizedString("按一下切換", comment: "") : NSLocalizedString("按住說話", comment: "")), autoHideAfter: 2)
         return true
     }
     
@@ -888,7 +944,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         rawModeItem.state = (mode == "raw") ? .on : .off
         refreshTranslateUI()
         
-        var req = URLRequest(url: modeURL)
+        var req = backendRequest(modeURL)
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         let body = ["mode": mode]
@@ -896,19 +952,19 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         networkSession.dataTask(with: req).resume()
         
         NSSound(named: "Pop")?.play()
-        let desc = mode == "ai" ? "AI 整理" : (mode == "clean" ? "去贅字" : "原文")
-        updateStatus(icon: "🎙️", text: "已切換：\(desc)")
-        self.showHUD("已切換：\(desc)", autoHideAfter: 1.2)
+        let desc = mode == "ai" ? NSLocalizedString("AI 整理", comment: "") : (mode == "clean" ? NSLocalizedString("去贅字", comment: "") : NSLocalizedString("原文", comment: ""))
+        updateStatus(icon: "🎙️", text: String(format: NSLocalizedString("已切換：%@", comment: ""), desc))
+        self.showHUD(String(format: NSLocalizedString("已切換：%@", comment: ""), desc), autoHideAfter: 1.2)
     }
     
     func updateStatus(icon: String, text: String) {
         DispatchQueue.main.async {
             self.applyStatusIcon(icon)
-            self.statusMenuItem.title = "狀態：\(text)"
+            self.statusMenuItem.title = String(format: NSLocalizedString("狀態：%@", comment: ""), text)
             if self.isRecording {
-                self.toggleMenuItem.title = "停止並送出"
+                self.toggleMenuItem.title = NSLocalizedString("停止並送出", comment: "")
             } else {
-                self.toggleMenuItem.title = "開始錄音"
+                self.toggleMenuItem.title = NSLocalizedString("開始錄音", comment: "")
             }
         }
     }
@@ -949,16 +1005,16 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 guard let self = self else { return }
                 if ready {
                     if !quietWhenAlreadyReady {
-                        self.updateStatus(icon: "🎙️", text: "引擎已就緒 · \(self.shortcut.display) 開始")
+                        self.updateStatus(icon: "🎙️", text: String(format: NSLocalizedString("引擎已就緒 · %@ 開始", comment: ""), self.shortcut.display))
                     }
                 } else if self.backendAvailable && self.backendVersion < 2 {
-                    self.updateStatus(icon: "⚠️", text: "舊版引擎仍在執行，請先結束舊版再啟動")
+                    self.updateStatus(icon: "⚠️", text: NSLocalizedString("舊版引擎仍在執行，請先結束舊版再啟動", comment: ""))
                 } else if let error = self.backendError, self.backendAvailable {
                     self.updateStatus(icon: "⚠️", text: error)
                 } else if self.backendAvailable || self.serverProcess?.isRunning == true {
-                    self.updateStatus(icon: "⏳", text: "模型準備中，請稍候")
+                    self.updateStatus(icon: "⏳", text: NSLocalizedString("模型準備中，請稍候", comment: ""))
                 } else {
-                    self.updateStatus(icon: "⏳", text: "正在啟動辨識引擎")
+                    self.updateStatus(icon: "⏳", text: NSLocalizedString("正在啟動辨識引擎", comment: ""))
                     self.launchServer()
                 }
             }
@@ -966,7 +1022,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     func checkServerHealth(completion: @escaping (Bool) -> Void) {
-        var request = URLRequest(url: healthURL)
+        var request = backendRequest(healthURL)
         request.timeoutInterval = 2
         networkSession.dataTask(with: request) { [weak self] data, response, error in
             guard let data = data,
@@ -995,7 +1051,15 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                     }
                     if !parsed.isEmpty { self?.translateLanguages = parsed }
                 }
-                self?.refreshTranslateUI()
+                if let speak = json["speak"] as? String { self?.speakSetting = speak }
+                if let rows = json["speak_languages"] as? [[String: Any]] {
+                    let parsed = rows.compactMap { row -> (id: String, label: String)? in
+                        guard let id = row["id"] as? String, let label = row["label"] as? String else { return nil }
+                        return (id, label)
+                    }
+                    if !parsed.isEmpty { self?.speakLanguages = parsed }
+                }
+                self?.refreshSpeakUI()
                 self?.providerOptions = ProviderOptions.parse(health: json)
                 if let configured = (json["custom"] as? [String: Any])?["configured"] as? Bool,
                    configured != self?.customState.configured {
@@ -1046,7 +1110,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 self.serverProcess = nil
                 self.backendReady = false
                 appLog("whisper_server terminated unexpectedly (status=\(terminated.terminationStatus)); scheduling restart")
-                self.updateStatus(icon: "⏳", text: "辨識引擎中斷，正在重新啟動…")
+                self.updateStatus(icon: "⏳", text: NSLocalizedString("辨識引擎中斷，正在重新啟動…", comment: ""))
                 self.ensureServerRunning()
             }
         }
@@ -1066,18 +1130,18 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                     sem.wait()
                     if alive {
                         DispatchQueue.main.async {
-                            self.updateStatus(icon: "🎙️", text: "引擎已就緒 · \(self.shortcut.display) 開始")
+                            self.updateStatus(icon: "🎙️", text: String(format: NSLocalizedString("引擎已就緒 · %@ 開始", comment: ""), self.shortcut.display))
                         }
                         return
                     }
                 }
                 DispatchQueue.main.async {
-                    self.updateStatus(icon: "⚠️", text: "後台啟動超時")
+                    self.updateStatus(icon: "⚠️", text: NSLocalizedString("後台啟動超時", comment: ""))
                 }
             }
         } catch {
             print("Failed to launch server: \(error)")
-            updateStatus(icon: "⚠️", text: "無法啟動後台服務")
+            updateStatus(icon: "⚠️", text: NSLocalizedString("無法啟動後台服務", comment: ""))
         }
     }
     
@@ -1249,7 +1313,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             return
         }
         if let app = frontmost { prepareEditorAccessibility(pid: app.processIdentifier, bundleIdentifier: app.bundleIdentifier, bundleURL: app.bundleURL) }
-        targetCaptureReason = "錄音開始時沒有原 App 的輸入位置"
+        targetCaptureReason = NSLocalizedString("錄音開始時沒有原 App 的輸入位置", comment: "")
         guard let pid = targetPID, pid != ProcessInfo.processInfo.processIdentifier else {
             appLog("Target captured: frontmost=\(frontmost?.bundleIdentifier ?? "unknown") pid=\(targetPID ?? 0) focus=false usable=false"); return
         }
@@ -1275,7 +1339,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let app = NSWorkspace.shared.frontmostApplication
         guard let app = app else {
             return DeliveryFocus(bundleIdentifier: nil, pid: nil, axError: AXError.noValue.rawValue,
-                                 focusAvailable: false, problem: "無法取得目前焦點",
+                                 focusAvailable: false, problem: NSLocalizedString("無法取得目前焦點", comment: ""),
                                  opaqueEditor: false, webShell: false)
         }
         let opaque = EditorAccessibilityPolicy.axOpaqueEditor(bundleIdentifier: app.bundleIdentifier, bundleURL: app.bundleURL)
@@ -1286,7 +1350,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             // browser composers often look like this; do not paste into them.
             return DeliveryFocus(bundleIdentifier: app.bundleIdentifier, pid: app.processIdentifier,
                                  axError: focus.error.rawValue, focusAvailable: false,
-                                 problem: "無法確認目前輸入位置", opaqueEditor: opaque, webShell: false)
+                                 problem: NSLocalizedString("無法確認目前輸入位置", comment: ""), opaqueEditor: opaque, webShell: false)
         }
         let inspected = inspectFocusedElement(element)
         let webShell = opaque && inspected.problem != nil && InputTargetPolicy.isWebShell(inspected.role)
@@ -1298,11 +1362,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     func startRecording() {
         guard !isRecording && !isTranscribing else { return }
         guard AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else {
-            self.showHUD("請先允許麥克風權限", autoHideAfter: 2); return
+            self.showHUD(NSLocalizedString("請先允許麥克風權限", comment: ""), autoHideAfter: 2); return
         }
         guard backendReady else {
             ensureServerRunning()
-            self.showHUD("引擎尚未就緒，請稍後再試", autoHideAfter: 2); return
+            self.showHUD(NSLocalizedString("引擎尚未就緒，請稍後再試", comment: ""), autoHideAfter: 2); return
         }
         fallbackWindow?.close()
         gate.cancel()
@@ -1312,7 +1376,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             audioFileURL = try WAVRecordingStore(directory: ProjectPaths.voiceSamples).reserve()
         } catch {
             appLog("Recording file creation failed: \(error.localizedDescription)")
-            showFailure("無法儲存聲音樣本，未開始錄音"); return
+            showFailure(NSLocalizedString("無法儲存聲音樣本，未開始錄音", comment: "")); return
         }
         do {
             // Capture the high-resolution sample first. The server resamples only its
@@ -1328,7 +1392,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                     recorder.isMeteringEnabled = true
                     guard recorder.prepareToRecord() else {
                         recorder.stop()
-                        throw NSError(domain: "WhisperTyper", code: 2, userInfo: [NSLocalizedDescriptionKey: "錄音格式不支援"])
+                        throw NSError(domain: "WhisperTyper", code: 2, userInfo: [NSLocalizedDescriptionKey: NSLocalizedString("錄音格式不支援", comment: "")])
                     }
                     audioRecorder = recorder
                     appLog("Recording format selected: rate=\(Int(rate)) bits=\(bits) channels=1 PCM")
@@ -1339,7 +1403,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 throw preparationError ?? NSError(domain: "WhisperTyper", code: 2)
             }
             guard audioRecorder?.record() == true else {
-                throw NSError(domain: "WhisperTyper", code: 1, userInfo: [NSLocalizedDescriptionKey: "無法開始錄音"])
+                throw NSError(domain: "WhisperTyper", code: 1, userInfo: [NSLocalizedDescriptionKey: NSLocalizedString("無法開始錄音", comment: "")])
             }
         } catch {
             audioRecorder?.stop(); audioRecorder = nil
@@ -1347,14 +1411,14 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             if (try? FileManager.default.attributesOfItem(atPath: audioFileURL.path)[.size] as? NSNumber)?.intValue == 0 {
                 try? FileManager.default.removeItem(at: audioFileURL)
             }
-            updateStatus(icon: "⚠️", text: "麥克風啟動失敗")
-            self.showHUD("錄音失敗，請檢查麥克風", autoHideAfter: 2); return
+            updateStatus(icon: "⚠️", text: NSLocalizedString("麥克風啟動失敗", comment: ""))
+            self.showHUD(NSLocalizedString("錄音失敗，請檢查麥克風", comment: ""), autoHideAfter: 2); return
         }
         isRecording = true
         isToggleMode = false
         recordingStartedAt = Date()
         NSSound(named: "Tink")?.play()
-        updateStatus(icon: "🔴", text: "錄音中 · " + (activationMode == .toggle ? "再按 \(shortcut.display) 送出" : "放開 \(shortcut.display) 送出") + "／Esc 取消")
+        updateStatus(icon: "🔴", text: String(format: activationMode == .toggle ? NSLocalizedString("錄音中 · 再按 %@ 送出／Esc 取消", comment: "") : NSLocalizedString("錄音中 · 放開 %@ 送出／Esc 取消", comment: ""), shortcut.display))
         meterTimer?.invalidate()
         meterTimer = Timer.scheduledTimer(withTimeInterval: 0.15, repeats: true) { [weak self] _ in
             guard let self = self, self.isRecording else { return }
@@ -1363,10 +1427,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             let power = self.audioRecorder?.averagePower(forChannel: 0) ?? -60
             let level = max(0, min(6, Int((power + 55) / 8)))
             let meter = String(repeating: "▰", count: level) + String(repeating: "▱", count: 6 - level)
-            self.showHUD(String(format: "🔴 %02d:%02d  %@  Esc 取消", elapsed / 60, elapsed % 60, meter))
+            self.showHUD(String(format: NSLocalizedString("🔴 %02d:%02d  %@  Esc 取消", comment: ""), elapsed / 60, elapsed % 60, meter))
             if elapsed >= 300 { self.stopRecordingAndTranscribe() }
         }
-        self.showHUD(activationMode == .toggle ? "🔴 正在錄音 · 再按 \(shortcut.display) 送出" : "🔴 正在錄音 · 放開 \(shortcut.display) 送出")
+        self.showHUD(String(format: activationMode == .toggle ? NSLocalizedString("🔴 正在錄音 · 再按 %@ 送出", comment: "") : NSLocalizedString("🔴 正在錄音 · 放開 %@ 送出", comment: ""), shortcut.display))
     }
 
     @discardableResult
@@ -1389,8 +1453,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let duration = finishAudioRecording()
         if duration < 0.25 {
             ProjectPaths.removeTemporaryRecording(audioFileURL)
-            updateStatus(icon: "🎙️", text: "錄音過短，已取消")
-            self.showHUD("錄音過短，已取消", autoHideAfter: 1); return
+            updateStatus(icon: "🎙️", text: NSLocalizedString("錄音過短，已取消", comment: ""))
+            self.showHUD(NSLocalizedString("錄音過短，已取消", comment: ""), autoHideAfter: 1); return
         }
         if let previous = lastRecordingURL, previous != audioFileURL { ProjectPaths.removeTemporaryRecording(previous) }
         lastRecordingURL = audioFileURL
@@ -1413,12 +1477,12 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         meterTimer?.invalidate(); meterTimer = nil
         isRecording = false; isTranscribing = false; isToggleMode = false; keyState.reset()
         if wasRecording { ProjectPaths.removeTemporaryRecording(audioFileURL) }
-        updateStatus(icon: "🎙️", text: "本次輸入已取消")
-        self.showHUD("已取消，不會貼出文字", autoHideAfter: 1.5)
+        updateStatus(icon: "🎙️", text: NSLocalizedString("本次輸入已取消", comment: ""))
+        self.showHUD(NSLocalizedString("已取消，不會貼出文字", comment: ""), autoHideAfter: 1.5)
     }
 
     func cancelBackend(_ id: UUID) {
-        var request = URLRequest(url: serverURL.deletingLastPathComponent().appendingPathComponent("cancel"))
+        var request = backendRequest(serverURL.deletingLastPathComponent().appendingPathComponent("cancel"))
         request.httpMethod = "POST"; request.timeoutInterval = 3
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try? JSONSerialization.data(withJSONObject: ["request_id": id.uuidString])
@@ -1434,13 +1498,13 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let requestedMode = currentMode
         appLog("Transcription started: request=\(id) mode=\(requestedMode)")
         isTranscribing = true
-        updateStatus(icon: "⚡", text: "辨識／整理中 · Esc 取消")
-        self.showHUD("⚡ 正在辨識／整理 · Esc 取消")
-        var request = URLRequest(url: serverURL)
+        updateStatus(icon: "⚡", text: NSLocalizedString("辨識／整理中 · Esc 取消", comment: ""))
+        self.showHUD(NSLocalizedString("⚡ 正在辨識／整理 · Esc 取消", comment: ""))
+        var request = backendRequest(serverURL)
         request.httpMethod = "POST"; request.timeoutInterval = 120
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try? JSONSerialization.data(withJSONObject: [
-            "wav_path": recording.path, "language": "zh", "mode": requestedMode,
+            "wav_path": recording.path, "mode": requestedMode,
             "request_id": id.uuidString, "vocabulary": vocabulary
         ])
         transcriptionTask = networkSession.dataTask(with: request) { [weak self] data, response, error in
@@ -1449,17 +1513,17 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 self.transcriptionTask = nil; self.isTranscribing = false
                 guard error == nil, let data = data,
                       let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-                    self.showFailure("連線失敗或逾時，錄音已保留可重試"); return
+                    self.showFailure(NSLocalizedString("連線失敗或逾時，錄音已保留可重試", comment: "")); return
                 }
                 guard (response as? HTTPURLResponse)?.statusCode == 200, json["success"] as? Bool == true else {
-                    self.showFailure(json["error"] as? String ?? "辨識失敗，錄音可重試")
+                    self.showFailure(json["error"] as? String ?? NSLocalizedString("辨識失敗，錄音可重試", comment: ""))
                     // A rejected key can be the root cause of a failed fallback; still tell the user.
                     self.noticeKeyRejected(json["key_rejected"] as? [String] ?? [], asrEngine: "local", polishEngine: "rules")
                     return
                 }
                 let text = json["text"] as? String ?? ""
                 guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-                    self.showFailure("未偵測到可辨識語音"); return
+                    self.showFailure(NSLocalizedString("未偵測到可辨識語音", comment: "")); return
                 }
                 self.latestText = text
                 self.latestRawText = json["raw_text"] as? String ?? text
@@ -1468,30 +1532,29 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 let warning = json["refinement_warning"] as? String
                 let asrEngine = json["asr_engine"] as? String ?? ""
                 let rejected = json["key_rejected"] as? [String] ?? []
-                let fallbackReason = rejected.contains("groq") ? "Groq 金鑰失效" : "Groq 未回應"
-                let asrLabel = asrEngine.hasPrefix("groq") ? "Groq" : (asrEngine == "local(fallback)" ? "本機（\(fallbackReason)）" : (asrEngine == "local" ? "本機" : ""))
+                let fallbackReason = rejected.contains("groq") ? NSLocalizedString("Groq 金鑰失效", comment: "") : NSLocalizedString("Groq 未回應", comment: "")
+                let asrLabel = asrEngine.hasPrefix("groq") ? "Groq" : (asrEngine == "local(fallback)" ? String(format: NSLocalizedString("本機（%@）", comment: ""), fallbackReason) : (asrEngine == "local" ? NSLocalizedString("本機", comment: "") : ""))
                 let polishEngine = json["polish_engine"] as? String ?? "none"
-                let polishLabel = CustomPolish.engineLabel(polishEngine) ?? (polishEngine.hasPrefix("groq") ? "Groq Qwen" : (polishEngine == "deepseek" ? "DeepSeek" : (polishEngine == "rules" ? "規則" : "")))
+                let polishLabel = CustomPolish.engineLabel(polishEngine) ?? (polishEngine.hasPrefix("groq") ? "Groq Qwen" : (polishEngine == "deepseek" ? "DeepSeek" : (polishEngine == "rules" ? NSLocalizedString("規則", comment: "") : "")))
                 let translateRequested = json["translate"] as? String
                 let translated = json["translated"] as? Bool ?? false
                 let translateLabel = translateRequested.flatMap { id in self.translateLanguages.first { $0.id == id }?.label }
                 let translateFailed = translateRequested != nil && !translated && requestedMode == "ai"
-                let engines = (asrLabel.isEmpty ? "" : "辨識 \(asrLabel) · ") + (polishLabel.isEmpty ? "" : "整理 \(polishLabel) · ")
-                    + (translated ? "翻成\(translateLabel ?? translateRequested ?? "") · " : "")
-                self.latestDetail = engines + String(format: "%.2f 秒。", latency) + (warning ?? "原文與結果均已保留。")
-                self.lastSentenceItem?.title = String(format: "上一句：%.1f 秒", latency)
-                    + "（辨識 \(asrLabel.isEmpty ? "—" : asrLabel) · 潤飾 \(polishLabel.isEmpty ? "不整理" : polishLabel)"
-                    + (translated ? " · 翻成\(translateLabel ?? "")" : (translateFailed ? " · 翻譯失敗" : "")) + "）"
+                let engines = (asrLabel.isEmpty ? "" : String(format: NSLocalizedString("辨識 %@ · ", comment: ""), asrLabel)) + (polishLabel.isEmpty ? "" : String(format: NSLocalizedString("整理 %@ · ", comment: ""), polishLabel))
+                    + (translated ? String(format: NSLocalizedString("翻成%@ · ", comment: ""), translateLabel ?? translateRequested ?? "") : "")
+                self.latestDetail = engines + String(format: NSLocalizedString("%.2f 秒。", comment: ""), latency) + (warning ?? NSLocalizedString("原文與結果均已保留。", comment: ""))
+                let translateTail = translated ? String(format: NSLocalizedString(" · 翻成%@", comment: ""), translateLabel ?? "") : (translateFailed ? NSLocalizedString(" · 翻譯失敗", comment: "") : "")
+                self.lastSentenceItem?.title = String(format: NSLocalizedString("上一句：%.1f 秒（辨識 %@ · 潤飾 %@%@）", comment: ""), latency, asrLabel.isEmpty ? "—" : asrLabel, polishLabel.isEmpty ? NSLocalizedString("不整理", comment: "") : polishLabel, translateTail)
                 appLog("Engines: asr=\(asrEngine) polish=\(polishEngine) latency=\(latency)")
                 appLog("Transcription accepted: request=\(id) mode=\(requestedMode) autoPaste=\(self.autoPaste)")
                 if self.autoPaste {
                     self.deliver(text, requestID: id)
                 } else {
-                    self.showDeliveryFallback(text, requestID: id, reason: "自動輸入已關閉")
+                    self.showDeliveryFallback(text, requestID: id, reason: NSLocalizedString("自動輸入已關閉", comment: ""))
                 }
                 if translateFailed {  // after delivery: the HUD never takes focus from the target field
                     appLog("Translation failed; delivered Chinese: request=\(id)")
-                    self.showHUD("⚠️ 翻譯失敗，已送出中文", autoHideAfter: 3)
+                    self.showHUD(NSLocalizedString("⚠️ 翻譯失敗，已送出中文", comment: ""), autoHideAfter: 3)
                 }
                 self.noticeKeyRejected(rejected, asrEngine: asrEngine, polishEngine: polishEngine)
             }
@@ -1515,7 +1578,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let lines = fresh.map { vendor -> String in
             let name = providerOptions.keys.first { $0.id == vendor }?.label ?? vendor
             let usedLocalASR = vendor == "groq" && asrEngine.hasPrefix("local")
-            return "\(name) 金鑰失效，" + (usedLocalASR ? "已改用本機辨識。" : "已改用規則整理。")
+            return String(format: NSLocalizedString("%@ 金鑰失效，", comment: ""), name) + (usedLocalASR ? NSLocalizedString("已改用本機辨識。", comment: "") : NSLocalizedString("已改用規則整理。", comment: ""))
         }
         appLog("Key rejected: \(fresh.joined(separator: ","))")
         showKeyRejectedAlert(lines.joined(separator: "\n"), attempt: 0)
@@ -1531,10 +1594,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             }
             let alert = NSAlert()
             alert.alertStyle = .warning
-            alert.messageText = "金鑰失效"
-            alert.informativeText = body + "\n請到「服務與金鑰…」更換。"
-            alert.addButton(withTitle: "開啟服務與金鑰…")
-            alert.addButton(withTitle: "稍後")
+            alert.messageText = NSLocalizedString("金鑰失效", comment: "")
+            alert.informativeText = body + NSLocalizedString("\n請到「服務與金鑰…」更換。", comment: "")
+            alert.addButton(withTitle: NSLocalizedString("開啟服務與金鑰…", comment: ""))
+            alert.addButton(withTitle: NSLocalizedString("稍後", comment: ""))
             NSApp.activate(ignoringOtherApps: true)
             if alert.runModal() == .alertFirstButtonReturn { self.showProviders() }
         }
@@ -1549,14 +1612,14 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     @objc func retryLastRecording() {
         guard !isRecording && !isTranscribing else { return }
         guard let url = lastRecordingURL, FileManager.default.fileExists(atPath: url.path) else {
-            showFailure("沒有可重試的錄音"); return
+            showFailure(NSLocalizedString("沒有可重試的錄音", comment: "")); return
         }
         // Keep recording diagnostics; delivery observes the current focus independently.
         performTranscription()
     }
 
     @objc func showLatestResult() {
-        guard !latestText.isEmpty else { showFailure("尚無辨識結果，可先按 \(shortcut.display) 錄音"); return }
+        guard !latestText.isEmpty else { showFailure(String(format: NSLocalizedString("尚無辨識結果，可先按 %@ 錄音", comment: ""), shortcut.display)); return }
         resultWindow.display(raw: latestRawText, result: latestText, detail: latestDetail)
     }
 
@@ -1570,15 +1633,16 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     @objc func editVocabulary() {
         let alert = NSAlert()
-        alert.messageText = "自訂詞彙"
-        alert.informativeText = "輸入人名或專有名詞，以逗號分隔（最多 100 個，每個 80 字）。這些詞排在詞彙檔（~/.config/whispertyper/vocabulary.txt）之前：最前面約 16 個詞當辨識提示，全部交給 AI 整理參考。結果仍需核對。"
-        let field = NSTextField(string: vocabulary.joined(separator: "、"))
+        alert.messageText = NSLocalizedString("自訂詞彙", comment: "")
+        alert.informativeText = NSLocalizedString("輸入人名或專有名詞，以逗號分隔（最多 100 個，每個 80 字）。這些詞排在詞彙檔（~/.config/whispertyper/vocabulary.txt）之前：最前面約 16 個詞當辨識提示，全部交給 AI 整理參考。結果仍需核對。", comment: "")
+        let field = NSTextField(string: vocabulary.joined(separator: NSLocalizedString("、", comment: "")))
         field.frame = NSRect(x: 0, y: 0, width: 470, height: 55)
         alert.accessoryView = field
-        alert.addButton(withTitle: "儲存"); alert.addButton(withTitle: "取消")
+        alert.addButton(withTitle: NSLocalizedString("儲存", comment: "")); alert.addButton(withTitle: NSLocalizedString("取消", comment: ""))
         NSApp.activate(ignoringOtherApps: true)
         guard alert.runModal() == .alertFirstButtonReturn else { return }
-        vocabulary = Array(field.stringValue.components(separatedBy: CharacterSet(charactersIn: ",，、\n")).map { String($0.trimmingCharacters(in: .whitespacesAndNewlines).prefix(80)) }.filter { !$0.isEmpty }.prefix(100))
+        // Separators accepted in every UI language: ASCII comma, fullwidth comma, ideographic comma, newline.
+        vocabulary = Array(field.stringValue.components(separatedBy: CharacterSet(charactersIn: ",\u{FF0C}\u{3001}\n")).map { String($0.trimmingCharacters(in: .whitespacesAndNewlines).prefix(80)) }.filter { !$0.isEmpty }.prefix(100))
         UserDefaults.standard.set(vocabulary, forKey: "vocabulary")
     }
 
@@ -1589,7 +1653,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         targetPID = nil; targetElement = nil; gate.cancel(); pendingPasteRequest = nil
         resultWindow.close()
         fallbackWindow?.clear()
-        updateStatus(icon: "🎙️", text: "最近結果與暫存錄音已清除")
+        updateStatus(icon: "🎙️", text: NSLocalizedString("最近結果與暫存錄音已清除", comment: ""))
     }
 
     func setClipboardText(_ text: String) -> Bool {
@@ -1604,7 +1668,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         // A shortcut already posted would then race that gap, so an unchanged
         // result is left in place.
         if pb.string(forType: .string) == text {
-            self.showHUD("已複製，可直接按 ⌘V 貼上", autoHideAfter: 2)
+            self.showHUD(NSLocalizedString("已複製，可直接按 ⌘V 貼上", comment: ""), autoHideAfter: 2)
             return true
         }
         let saved = (pb.pasteboardItems ?? []).map { item -> NSPasteboardItem in
@@ -1618,7 +1682,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             pb.clearContents()
             if !saved.isEmpty { pb.writeObjects(saved) }
         }
-        self.showHUD(copied ? "已複製，可直接按 ⌘V 貼上" : "未能複製，請在文字視窗重試", autoHideAfter: 2)
+        self.showHUD(copied ? NSLocalizedString("已複製，可直接按 ⌘V 貼上", comment: "") : NSLocalizedString("未能複製，請在文字視窗重試", comment: ""), autoHideAfter: 2)
         return copied
     }
 
@@ -1634,15 +1698,15 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         guard gate.canDeliver(requestID) else { return }
         if pendingPasteRequest == requestID { pendingPasteRequest = nil }
         let copied = copyText(text)
-        latestDetail += (pasteDispatched ? " 已送出貼上，但無法確認輸入欄位：" : " 自動輸入未送出：") + "\(reason)。" + (copied ? "已複製到剪貼簿。" : "未能複製。")
-        updateStatus(icon: "📄", text: copied ? "已複製到剪貼簿 · 可直接貼上" : "辨識文字已顯示 · 請按複製重試")
+        latestDetail += String(format: pasteDispatched ? NSLocalizedString(" 已送出貼上，但無法確認輸入欄位：%@。%@", comment: "") : NSLocalizedString(" 自動輸入未送出：%@。%@", comment: ""), reason, copied ? NSLocalizedString("已複製到剪貼簿。", comment: "") : NSLocalizedString("未能複製。", comment: ""))
+        updateStatus(icon: "📄", text: copied ? NSLocalizedString("已複製到剪貼簿 · 可直接貼上", comment: "") : NSLocalizedString("辨識文字已顯示 · 請按複製重試", comment: ""))
         presentDeliveryFallback(text: text, reason: reason, copied: copied)
         appLog("Delivery fallback: request=\(requestID) \((focus ?? currentDeliveryFocus()).logIdentity) dispatched=\(pasteDispatched) fallback=true copied=\(copied) reason=\(reason)")
     }
 
     func pasteManually(_ text: String) {
         guard !isRecording && !isTranscribing, let id = latestRequestID else {
-            showFailure("沒有可貼上的結果，請使用複製"); return
+            showFailure(NSLocalizedString("沒有可貼上的結果，請使用複製", comment: "")); return
         }
         resultWindow.window?.orderOut(nil)
         NSApp.hide(nil)
@@ -1656,8 +1720,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         if outcome == .committed {
             if pendingPasteRequest == requestID { pendingPasteRequest = nil }
             appLog("IMK delivery committed: request=\(requestID)")
-            updateStatus(icon: "🎙️", text: "已由系統輸入法送出 · 最近結果可找回")
-            showHUD("✓ 已送出文字", autoHideAfter: 1.3)
+            updateStatus(icon: "🎙️", text: NSLocalizedString("已由系統輸入法送出 · 最近結果可找回", comment: ""))
+            showHUD(NSLocalizedString("✓ 已送出文字", comment: ""), autoHideAfter: 1.3)
             return true
         }
         if outcome == .secure {
@@ -1706,7 +1770,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         pb.clearContents()
         guard setClipboardText(text) else {
             if !saved.isEmpty { pb.writeObjects(saved) }
-            showDeliveryFallback(text, requestID: requestID, reason: "無法準備貼上剪貼簿"); return
+            showDeliveryFallback(text, requestID: requestID, reason: NSLocalizedString("無法準備貼上剪貼簿", comment: "")); return
         }
         let changeCount = pb.changeCount
         let restore: () -> Void = {
@@ -1739,19 +1803,19 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                     if self.finishIMKDelivery(imkOutcome, text: text, requestID: requestID) { return }
                     appLog("IMK delivery outcome=\(imkOutcome.rawValue) after paste-first fallback: request=\(requestID)")
                 }
-                self.showDeliveryFallback(text, requestID: requestID, reason: focus.problem ?? "無法確認可編輯欄位", focus: focus)
+                self.showDeliveryFallback(text, requestID: requestID, reason: focus.problem ?? NSLocalizedString("無法確認可編輯欄位", comment: ""), focus: focus)
             case .pasteVerified:
                 guard self.postPasteShortcut() else {
                     self.clipboardRestore = nil
-                    self.showDeliveryFallback(text, requestID: requestID, reason: "無法送出貼上按鍵", focus: focus)
+                    self.showDeliveryFallback(text, requestID: requestID, reason: NSLocalizedString("無法送出貼上按鍵", comment: ""), focus: focus)
                     return
                 }
                 // Keep the result. Do not restore the previous clipboard and do not
                 // clear it to "confirm" the copy; either one races the shortcut.
                 self.clipboardRestore = nil
                 appLog("Paste shortcut dispatched: request=\(requestID) \(focus.logIdentity) dispatched=true fallback=false verified=true")
-                self.updateStatus(icon: "🎙️", text: "已送出貼上 · 最近結果可找回")
-                self.showHUD("已送出貼上，最近結果可找回", autoHideAfter: 1.5)
+                self.updateStatus(icon: "🎙️", text: NSLocalizedString("已送出貼上 · 最近結果可找回", comment: ""))
+                self.showHUD(NSLocalizedString("已送出貼上，最近結果可找回", comment: ""), autoHideAfter: 1.5)
             }
         }
     }
@@ -1759,8 +1823,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     @objc func testTranscription() {
         checkServerHealth { [weak self] ready in
             DispatchQueue.main.async {
-                self?.updateStatus(icon: ready ? "🎙️" : "⏳", text: ready ? "引擎已就緒" : "引擎尚未就緒，請稍後再試")
-                self?.showHUD(ready ? "✓ 引擎已就緒" : "引擎尚未就緒", autoHideAfter: 2)
+                self?.updateStatus(icon: ready ? "🎙️" : "⏳", text: ready ? NSLocalizedString("引擎已就緒", comment: "") : NSLocalizedString("引擎尚未就緒，請稍後再試", comment: ""))
+                self?.showHUD(ready ? NSLocalizedString("✓ 引擎已就緒", comment: "") : NSLocalizedString("引擎尚未就緒", comment: ""), autoHideAfter: 2)
             }
         }
     }
@@ -1777,7 +1841,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         guard !isRecording && !isTranscribing else { NSSound.beep(); return }
         let script = ProjectPaths.root.appendingPathComponent("reload.sh").path
         guard FileManager.default.isExecutableFile(atPath: script) else {
-            showFailure("找不到 reload.sh，無法重啟"); return
+            showFailure(NSLocalizedString("找不到 reload.sh，無法重啟", comment: "")); return
         }
         var attr: posix_spawnattr_t? = nil
         posix_spawnattr_init(&attr)
@@ -1789,7 +1853,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         argv.forEach { free($0) }
         guard rc == 0 else {
             appLog("Reload helper failed to start: errno=\(rc)")
-            showFailure("無法啟動重啟程序"); return
+            showFailure(NSLocalizedString("無法啟動重啟程序", comment: "")); return
         }
         appLog("Reload requested: helper pid=\(pid)")
         quitApp()
@@ -1848,7 +1912,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         CFRunLoopAddSource(CFRunLoopGetCurrent(),source,.commonModes)
         CGEvent.tapEnable(tap:tap,enable:true)
         appLog("Configured keyboard event tap active")
-        self.showHUD("快捷鍵已啟用：\(shortcut.display)",autoHideAfter:2)
+        self.showHUD(String(format: NSLocalizedString("快捷鍵已啟用：%@", comment: ""), shortcut.display),autoHideAfter:2)
     }
 
     func handleKeyEvent(type:CGEventType,event:CGEvent) -> Bool {
@@ -1902,19 +1966,19 @@ func installApplicationMenu() {
     let menu = NSMenu()
     let application = NSMenuItem()
     let applicationMenu = NSMenu(title: "WhisperTyper")
-    applicationMenu.addItem(withTitle: "結束 WhisperTyper", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+    applicationMenu.addItem(withTitle: NSLocalizedString("結束 WhisperTyper", comment: ""), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
     application.submenu = applicationMenu
     menu.addItem(application)
-    let edit = NSMenuItem(title: "編輯", action: nil, keyEquivalent: "")
-    let editMenu = NSMenu(title: "編輯")
-    editMenu.addItem(withTitle: "復原", action: Selector(("undo:")), keyEquivalent: "z")
-    let redo = editMenu.addItem(withTitle: "重做", action: Selector(("redo:")), keyEquivalent: "z")
+    let edit = NSMenuItem(title: NSLocalizedString("編輯", comment: ""), action: nil, keyEquivalent: "")
+    let editMenu = NSMenu(title: NSLocalizedString("編輯", comment: ""))
+    editMenu.addItem(withTitle: NSLocalizedString("復原", comment: ""), action: Selector(("undo:")), keyEquivalent: "z")
+    let redo = editMenu.addItem(withTitle: NSLocalizedString("重做", comment: ""), action: Selector(("redo:")), keyEquivalent: "z")
     redo.keyEquivalentModifierMask = [.command, .shift]
     editMenu.addItem(.separator())
-    editMenu.addItem(withTitle: "剪下", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
-    editMenu.addItem(withTitle: "複製", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
-    editMenu.addItem(withTitle: "貼上", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
-    editMenu.addItem(withTitle: "全選", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+    editMenu.addItem(withTitle: NSLocalizedString("剪下", comment: ""), action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+    editMenu.addItem(withTitle: NSLocalizedString("複製", comment: ""), action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+    editMenu.addItem(withTitle: NSLocalizedString("貼上", comment: ""), action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+    editMenu.addItem(withTitle: NSLocalizedString("全選", comment: ""), action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
     edit.submenu = editMenu
     menu.addItem(edit)
     NSApp.mainMenu = menu

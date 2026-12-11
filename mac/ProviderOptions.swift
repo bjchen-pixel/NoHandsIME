@@ -8,12 +8,12 @@ struct PolishOption: Equatable {
 
     /// Row title for rows after the first: the missing-key warning rides in the title.
     func rowTitle(keyPresent: Bool) -> String {
-        label + (needsKey && !keyPresent ? "　⚠ 尚未設定金鑰" : "")
+        label + (needsKey && !keyPresent ? NSLocalizedString("　⚠ 尚未設定金鑰", comment: "") : "")
     }
 
     /// Warning shown in the separate label beside the first row.
     func sideWarning(keyPresent: Bool) -> String {
-        needsKey && !keyPresent ? "⚠ 尚未設定金鑰" : ""
+        needsKey && !keyPresent ? NSLocalizedString("⚠ 尚未設定金鑰", comment: "") : ""
     }
 }
 
@@ -41,15 +41,15 @@ struct ProviderOptions: Equatable {
 
     /// What an older server (no key_details in /health) always showed.
     static let fallbackDetails = [
-        "groq": KeyDetail(keyFile: "groq.key", hint: "gsk_ 開頭、56 字元", placeholder: "gsk_…"),
+        "groq": KeyDetail(keyFile: "groq.key", hint: NSLocalizedString("gsk_ 開頭、56 字元", comment: ""), placeholder: "gsk_…"),
         "deepseek": KeyDetail(keyFile: "deepseek.key", hint: "", placeholder: "sk-…")]
 
     /// Text of the 設定金鑰 dialog; the file name falls back to "<id>.key" when the table gave none.
     func keyDialogMessage(vendor: String, name: String) -> String {
         let detail = details[vendor]
-        let hint = (detail?.hint ?? "").isEmpty ? "" : "（\(detail!.hint)）"
-        return "貼上 \(name) API Key\(hint)。"
-            + "只存在這台電腦（~/.config/whispertyper/\(detail?.keyFile ?? vendor + ".key")，權限 600），不會顯示或寫進紀錄。貼兩次會自動修正。"
+        let hint = (detail?.hint ?? "").isEmpty ? "" : String(format: NSLocalizedString("（%@）", comment: ""), detail!.hint)
+        return String(format: NSLocalizedString("貼上 %@ API Key%@。", comment: ""), name, hint)
+            + String(format: NSLocalizedString("只存在這台電腦（~/.config/whispertyper/%@，權限 600），不會顯示或寫進紀錄。貼兩次會自動修正。", comment: ""), detail?.keyFile ?? vendor + ".key")
     }
 
     func keyDialogPlaceholder(vendor: String) -> String {

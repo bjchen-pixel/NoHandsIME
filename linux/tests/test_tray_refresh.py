@@ -4,6 +4,8 @@ import sys
 import unittest
 from unittest.mock import MagicMock, patch
 
+import zh_ui  # noqa: F401  (fixes the UI language to Chinese for the pins below)
+
 TRAY = Path(__file__).resolve().parents[1] / "voicetyper-tray.py"
 
 

@@ -672,23 +672,23 @@ kbd {
         </thead>
         <tbody>
           <tr class="pick">
-            <td><b>AI clean-up</b> 「AI 整理」 (default)</td>
+            <td><b>“AI polish”</b> (default)</td>
             <td>Smooth sentences, punctuation, verbal fillers removed</td>
             <td>Almost every day-to-day situation</td>
           </tr>
           <tr>
-            <td><b>Local filler removal</b> 「去贅字」</td>
+            <td><b>“Clean up”</b></td>
             <td>Fixed rules on your computer remove "um, uh"; nothing goes to a cloud AI</td>
             <td>When you don't want the text to pass through an AI</td>
           </tr>
           <tr>
-            <td><b>Raw</b> 「原文」</td>
+            <td><b>“Original”</b></td>
             <td>Exactly what speech recognition heard, only converted to Traditional characters</td>
             <td>When you want to check what it actually heard</td>
           </tr>
         </tbody>
       </table>
-      <p style="font-size:12.5px;color:var(--ink-muted)">Where to switch: Linux, microphone icon at the top right · Mac, menu bar · Windows, system tray. Menus are in Chinese; labels are quoted in 「」.</p>
+      <p style="font-size:12.5px;color:var(--ink-muted)">Where to switch: Linux, microphone icon at the top right · Mac, menu bar · Windows, system tray. Menus follow your system language: English here, Chinese on a Chinese system.</p>
     </div>
   </section>
 
@@ -757,12 +757,12 @@ Follow the fresh-install section of linux/README.md step by step:
 - Before each step, tell me in a sentence or two what you are doing and why, then do it.
 - When a sudo password is needed, let me type it into the terminal myself.
 - Ask me which key I want as the hotkey first.
-- Don't ask me to paste an API key into this chat. I will enter the key myself after installation, from the microphone icon at the top right: 「服務與金鑰…」 (Services and keys).
+- Don't ask me to paste an API key into this chat. I will enter the key myself after installation, from the microphone icon at the top right: “Services and keys…”.
 - Before logging out or rebooting, remind me to save my work.
 
 When everything is done, run bash linux/doctor.sh. It is finished only when every line is ✅; fix anything marked ❌ as it suggests.</pre>
       </div>
-      <p><b>Entering the key after installation</b>: click the microphone icon at the top right → 「服務與金鑰…」 (Services and keys) → on the Groq row click 「設定…」 (Set) → paste the key. The window checks the length and format right away and verifies the key online when you save; when the status reads 「可以使用 ✓」 (ready to use), you're done.</p>
+      <p><b>Entering the key after installation</b>: click the microphone icon at the top right → “Services and keys…” → on the Groq row click “Set…” → paste the key. The window checks the length and format right away and verifies the key online when you save; when the status reads “Ready ✓” (ready to use), you're done.</p>
 
       <h3>3.2 macOS (Apple Silicon, macOS 14 or later)</h3>
       <div class="ai-letter">
@@ -776,7 +776,7 @@ The project is at https://github.com/bjchen-pixel/NoHandsIME ; download it first
 Follow the fresh-install section of mac/README.md step by step:
 - Create a Python environment (venv) in the project root, install packages from mac/requirements.txt, then build with ./build.sh and start with ./start.sh.
 - Before each step, tell me in a sentence or two what you are doing and why.
-- Don't ask me to paste an API key into this chat. I will enter the key myself after installation, from the menu-bar microphone icon: 「服務與金鑰…」 (Services and keys).
+- Don't ask me to paste an API key into this chat. I will enter the key myself after installation, from the menu-bar microphone icon: “Services and keys…”.
 - Wherever I need to grant permission in System Settings, tell me where to click.</pre>
       </div>
 
@@ -797,14 +797,14 @@ Follow the fresh-install section of mac/README.md step by step:
           </tr>
           <tr>
             <td><b>Accessibility</b></td>
-            <td>System Settings → Privacy &amp; Security → Accessibility → turn on WhisperTyper (the installed app is still named WhisperTyper for now; the menu bar also has 「開啟系統『輔助使用』設定…」 to jump there)</td>
+            <td>System Settings → Privacy &amp; Security → Accessibility → turn on WhisperTyper (the installed app is still named WhisperTyper for now; the menu bar also has “Open Accessibility settings…” to jump there)</td>
             <td>So the hotkey works in any app and text can be sent into other apps' input fields</td>
           </tr>
         </tbody>
       </table>
       <p style="font-size:12.6px">※ If the hotkey stops responding after an update, go back to Accessibility and turn WhisperTyper <b>off and on again</b>.</p>
 
-      <p><b>Entering the key after installation</b>: click the menu-bar microphone icon → 「服務與金鑰…」 (Services and keys) → on the Groq row click 「設定…」 (Set) → paste the key (shown as dots only). It is verified online when you save; when the status reads 「可以使用 ✓」 (ready to use), you're done.</p>
+      <p><b>Entering the key after installation</b>: click the menu-bar microphone icon → “Services and keys…” → on the Groq row click “Set…” → paste the key (shown as dots only). It is verified online when you save; when the status reads “Ready ✓” (ready to use), you're done.</p>
       <p style="font-size:12.6px">※ If you prefer the Mac keychain, run the line below in Terminal yourself (it asks you to paste the key twice; <b>nothing appears on screen while you paste, which is a deliberate protection</b>). If both exist, the key saved in the window wins.</p>
       <div class="ai-letter self-cmd">
         <div class="ai-letter-head">
@@ -817,7 +817,7 @@ Follow the fresh-install section of mac/README.md step by step:
 
       <h3>3.3 Windows</h3>
       <p><b>Easiest: download the installer.</b> On the project's <a href="https://github.com/bjchen-pixel/NoHandsIME/releases/latest">Releases page</a>, download <code>WhisperTyper-Setup-&lt;version&gt;.exe</code>, double-click it and click "Next" through the screens; the Python environment is prepared automatically. If a blue "Windows protected your PC" window appears, click "More info" → "Run anyway" (the installer has no paid code-signing certificate, so Windows warns first). You can also ask an AI assistant to install from source with the note below.</p>
-      <p>The Windows version also sends speech to Groq by default (using a model on your computer when there's no key or no network); set the key under 「服務與金鑰…」 (Services and keys) on the system-tray microphone icon. The difference from Mac and Linux is how text is delivered: Windows still uses automatic pasting, and for the few apps where pasting fails, it shows a text window instead, with the text already copied, so you just press Ctrl+V.</p>
+      <p>The Windows version also sends speech to Groq by default (using a model on your computer when there's no key or no network); set the key under “Services and keys…” on the system-tray microphone icon. The difference from Mac and Linux is how text is delivered: Windows still uses automatic pasting, and for the few apps where pasting fails, it shows a text window instead, with the text already copied, so you just press Ctrl+V.</p>
       <div class="ai-letter">
         <div class="ai-letter-head">
           <span>✦ Copy to your AI assistant (Windows install)</span>
@@ -827,7 +827,7 @@ Follow the fresh-install section of mac/README.md step by step:
 The project is at https://github.com/bjchen-pixel/NoHandsIME ; download it first.
 
 Follow windows/README.md (setup.bat, start.bat), and before each step tell me in a sentence or two what you are doing.
-Don't ask me to paste an API key into this chat; after installation I will set it myself under 「服務與金鑰…」 (Services and keys) on the system-tray icon.</pre>
+Don't ask me to paste an API key into this chat; after installation I will set it myself under “Services and keys…” on the system-tray icon.</pre>
       </div>
 
       <div class="sticky amber">
@@ -860,7 +860,7 @@ Don't ask me to paste an API key into this chat; after installation I will set i
           </tr>
           <tr>
             <td><b>macOS</b></td>
-            <td>The key you set under 「快捷鍵與錄音方式…」 (Hotkey and recording mode)</td>
+            <td>The key you set under “Shortcut and recording mode…”</td>
             <td>Menu bar at the top</td>
           </tr>
           <tr>
@@ -880,7 +880,7 @@ Don't ask me to paste an API key into this chat; after installation I will set i
       </div>
 
       <h3>Translate output: speak Mandarin, type English, Japanese or Korean</h3>
-      <p>Writing an English email or replying to a Japanese client? No need to type Chinese first and paste it into a translator. In the tool's menu, under 「翻譯輸出」 (Translate output), choose 「翻成英文」 (into English), or Japanese 「日文」 or Korean 「韓文」. Then press the hotkey and speak Mandarin as usual: the translation is what lands in the input field. Fillers and self-corrections are cleaned up first, then translated.</p>
+      <p>Writing an English email or replying to a Japanese client? No need to type Chinese first and paste it into a translator. In the tool's menu, under “Translate output”, choose “Translate to English”, or “Translate to Japanese” or “Translate to Korean”. Then press the hotkey and speak Mandarin as usual: the translation is what lands in the input field. Fillers and self-corrections are cleaned up first, then translated.</p>
       <table class="ed-table">
         <thead>
           <tr>
@@ -892,23 +892,23 @@ Don't ask me to paste an API key into this chat; after installation I will set i
         <tbody>
           <tr>
             <td><b>macOS</b></td>
-            <td>Menu-bar microphone icon → 「翻譯輸出」</td>
+            <td>Menu-bar microphone icon → “Translate output”</td>
             <td><b>EN</b> / <b>JA</b> / <b>KO</b> next to the microphone</td>
           </tr>
           <tr>
             <td><b>Linux</b></td>
-            <td>Microphone icon at the top right → 「翻譯輸出」</td>
+            <td>Microphone icon at the top right → “Translate output”</td>
             <td>"· EN" added to the text beside the icon</td>
           </tr>
           <tr>
             <td><b>Windows</b></td>
-            <td>System-tray icon (right-click) → 「翻譯輸出」</td>
+            <td>System-tray icon (right-click) → “Translate output”</td>
             <td>A green dot on the icon's corner; hover to see the language</td>
           </tr>
         </tbody>
       </table>
       <div class="sticky forest">
-        <b>Good to know</b>: translation happens during the AI clean-up step, so the 「AI 整理」 (AI clean-up) mode must be selected for the menu to be available. It uses the service you chose in 「服務與金鑰…」, so there's nothing extra to sign up for and no extra cost. If a translation fails (for example the service doesn't respond in time), the Chinese text is sent anyway with the notice 「翻譯失敗，已送出中文」 (translation failed, Chinese sent), so nothing you said is lost. To go back to Chinese, choose 「關閉」 (Off); the setting is remembered across restarts.
+        <b>Good to know</b>: translation happens during the AI clean-up step, so the “AI polish” mode must be selected for the menu to be available. It uses the service you chose in “Services and keys…”, so there's nothing extra to sign up for and no extra cost. If a translation fails (for example the service doesn't respond in time), the Chinese text is sent anyway with the notice “Translation failed; the Chinese text was sent.”, so nothing you said is lost. To go back to Chinese, choose “Off”; the setting is remembered across restarts.
       </div>
 
       <h3>What if the text isn't typed in?</h3>
@@ -924,7 +924,7 @@ Don't ask me to paste an API key into this chat; after installation I will set i
       <p class="ch-gist">Add the names you use often; it applies on save.</p>
     </div>
     <div class="ch-body">
-      <p>What speech recognition gets wrong most often are the <b>proper nouns</b> of your life and work: product names, people, companies, words mixing Chinese and English. Open 「自訂詞彙…」 (Custom vocabulary) from the tool's menu, write them in, save, and the very next sentence is more accurate.</p>
+      <p>What speech recognition gets wrong most often are the <b>proper nouns</b> of your life and work: product names, people, companies, words mixing Chinese and English. Open “Custom vocabulary…” from the tool's menu, write them in, save, and the very next sentence is more accurate.</p>
 
       <table class="ed-table">
         <thead>
@@ -1006,8 +1006,8 @@ wrong => right（3 次）</pre>
         <tbody>
           <tr>
             <td><b>All three platforms</b></td>
-            <td>To <b>Groq</b> for recognition (a model on your computer is used when the network is down or there's an error).<br>To <b>send nothing at all</b>: in 「服務與金鑰…」 (Services and keys), set speech recognition to 「本機（不送雲端）」 (local, no cloud).</td>
-            <td>In 「AI 整理」 (AI clean-up) mode it goes to the service chosen in 「服務與金鑰…」 for clean-up (translate output uses the same service); with a local model (Ollama, LM Studio) or another mode, nothing goes to the cloud.</td>
+            <td>To <b>Groq</b> for recognition (a model on your computer is used when the network is down or there's an error).<br>To <b>send nothing at all</b>: in “Services and keys…”, set speech recognition to the on-device option (“On this computer / Mac / PC (nothing sent to the cloud)”).</td>
+            <td>In “AI polish” mode it goes to the service chosen in “Services and keys…” for clean-up (translate output uses the same service); with a local model (Ollama, LM Studio) or another mode, nothing goes to the cloud.</td>
           </tr>
         </tbody>
       </table>
@@ -1026,7 +1026,7 @@ wrong => right（3 次）</pre>
       <div class="qa-grid">
         <div class="qa-card">
           <div class="qa-q">Q1: The hotkey does nothing and the icon is grey?</div>
-          <div class="qa-a"><b>Linux</b>: log out of the desktop and log in again.<br><b>Mac</b>: choose 「重啟並載入程式」 (restart and reload) from the menu.</div>
+          <div class="qa-a"><b>Linux</b>: log out of the desktop and log in again.<br><b>Mac</b>: choose “Restart and reload” from the menu.</div>
         </div>
         <div class="qa-card">
           <div class="qa-q">Q2: The text wasn't typed; a small window popped up instead?</div>
@@ -1034,11 +1034,11 @@ wrong => right（3 次）</pre>
         </div>
         <div class="qa-card">
           <div class="qa-q">Q3: Text suddenly takes much longer?</div>
-          <div class="qa-a">The network may be down or Groq temporarily unavailable, so the tool switched to the model on your computer; it switches back when the network returns. If you also see a "key rejected" notice, the key has expired or been revoked: create a new one at Groq and replace it under 「服務與金鑰…」.</div>
+          <div class="qa-a">The network may be down or Groq temporarily unavailable, so the tool switched to the model on your computer; it switches back when the network returns. If you also see a "key rejected" notice, the key has expired or been revoked: create a new one at Groq and replace it under “Services and keys…”.</div>
         </div>
         <div class="qa-card">
           <div class="qa-q">Q4: A proper noun keeps being misheard?</div>
-          <div class="qa-a">Add it to the 「自訂詞彙…」 (Custom vocabulary) file from the menu (see chapter 05); it applies from the next sentence after you save.</div>
+          <div class="qa-a">Add it to the “Custom vocabulary…” file from the menu (see chapter 05); it applies from the next sentence after you save.</div>
         </div>
         <div class="qa-card">
           <div class="qa-q">Q5: The input method behaves oddly after typing? (Linux)</div>
@@ -1046,7 +1046,7 @@ wrong => right（3 次）</pre>
         </div>
         <div class="qa-card">
           <div class="qa-q">Q6: Translate output is on, but the text is still Chinese?</div>
-          <div class="qa-a">If you saw 「翻譯失敗，已送出中文」 (translation failed), the service didn't respond in time; just say it again. If there was no notice at all, check in the menu that 「翻譯輸出」 isn't set to 「關閉」 (Off).</div>
+          <div class="qa-a">If you saw “Translation failed; the Chinese text was sent.”, the service didn't respond in time; just say it again. If there was no notice at all, check in the menu that “Translate output” isn't set to “Off”.</div>
         </div>
       </div>
 

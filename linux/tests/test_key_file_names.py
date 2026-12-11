@@ -1,6 +1,8 @@
 """The key file name of a vendor comes from the table's key_file, even when it is not "<id>.key"."""
 import tempfile
 import unittest
+
+import zh_ui  # noqa: F401  (fixes the UI language to Chinese for the wording pinned here)
 from pathlib import Path
 from unittest.mock import patch
 

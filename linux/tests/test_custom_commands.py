@@ -6,6 +6,8 @@ import socket
 import threading
 import time
 import unittest
+
+import zh_ui  # noqa: F401  (fixes the UI language to Chinese for the wording pinned here)
 import urllib.error
 from unittest.mock import patch
 

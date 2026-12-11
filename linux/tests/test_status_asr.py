@@ -4,6 +4,9 @@ import os
 import tempfile
 import threading
 import unittest
+
+import real_config_guard
+import zh_ui  # noqa: F401  (fixes the UI language to Chinese for the wording pinned here)
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -37,13 +40,33 @@ class SocketBase(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.conf_path = os.path.join(tmp.name, "voicetyper.conf")
         self.keyfile = os.path.join(tmp.name, "groq.key")
-        for p in (patch.object(vt, "CONF", self.conf_path), patch.object(vt, "GROQ_KEYFILE", self.keyfile)):
+        self.deepseek_keyfile = os.path.join(tmp.name, "deepseek.key")
+        self.vocab_path = os.path.join(tmp.name, "vocabulary.txt")
+        for p in (patch.object(vt, "CONF", self.conf_path), patch.object(vt, "GROQ_KEYFILE", self.keyfile),
+                  patch.object(vt, "KEYFILE", self.deepseek_keyfile), patch.object(vt, "VOCAB_PATH", self.vocab_path)):
             p.start()
             self.addCleanup(p.stop)
         self.daemon = make_daemon()
+        real_config_guard.start()
+        self.addCleanup(self.assert_no_real_config_opened)
+
+    def assert_no_real_config_opened(self):
+        self.assertEqual(real_config_guard.stop(), [], "a test opened a file in the real ~/.config/voicetyper")
 
     def status(self):
         return json.loads(self.daemon.handle("status-json"))
+
+
+class RealConfigGuardTests(SocketBase):
+    def test_the_guard_notices_a_read_of_the_real_config_dir(self):
+        probe = os.path.join(real_config_guard.REAL_DIR, "no-such-file.key")
+        with self.assertRaises(OSError):
+            open(probe).close()
+        self.assertEqual(real_config_guard.stop(), [probe])
+        real_config_guard.start()  # the cleanup stops it once more
+
+    def test_a_status_report_reads_no_real_key_file(self):
+        self.status()
 
 
 class AiToggleNoticeTests(SocketBase):

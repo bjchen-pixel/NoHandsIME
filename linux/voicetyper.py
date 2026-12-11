@@ -23,18 +23,23 @@ import urllib.error
 import urllib.request
 
 # Shared ASR filtering is used by Windows and macOS too.
+sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import cloud_asr
 import cloud_polish
 import key_rejection
+import languages
+import linux_text
 import pipeline
 import providers
 import speech_gate
+import text_processing
 import translation
 import vocabulary
 from text_processing import DEEPSEEK_REJECTED_WARNING, filter_asr_result, to_traditional
 from delivery_policy import can_auto_paste
 from recording_archive import RecordingArchive, archive_settings
+from linux_text import N_, t as _t, t_state as _t_state  # `t` is a local time variable in several methods below
 
 SPEECH_DETECTOR = speech_gate.faster_whisper_detector  # patched in tests
 
@@ -151,7 +156,7 @@ def notify_key_rejected(vendor, stage):
     if not KEY_NOTICES.should_notify(vendor):
         return
     KEY_NOTIFIED_MTIME[vendor] = mtime
-    notify("VoiceTyper", key_rejection.message(vendor, stage), timeout=0,
+    notify("VoiceTyper", _t(key_rejection.message(vendor, stage)), timeout=0,
            urgency="critical", sync_id="voicetyper-key")
 
 
@@ -418,9 +423,19 @@ def get_translate():
     return translation.parse(read_conf().get("translate"))
 
 
+def get_speak():
+    """config 的 speak=<口說語言 id> → languages 表內的項目（沒寫、不認得都是預設 zh-TW）。"""
+    return languages.parse(read_conf().get("speak"))
+
+
+def speak_languages():
+    """選單用的說話語言清單，格式與 Mac /health 的 speak_languages 相同。"""
+    return [{"id": entry.id, "label": _t(entry.label)} for entry in languages.SPOKEN]
+
+
 def translate_languages():
     """選單用的清單，格式與 Mac /health 相同。"""
-    return [{"id": code, "label": label} for code, label, _ in translation.LANGUAGES]
+    return [{"id": code, "label": _t(label)} for code, label, _ in translation.LANGUAGES]
 
 
 def vendor_key(vendor):
@@ -445,6 +460,10 @@ def custom_state():
     return {"base_url": base_url or "", "model": model or "", "has_key": bool(vendor_key("custom"))}
 
 
+def reply_json(reply):
+    return json.dumps(reply, ensure_ascii=False)
+
+
 def custom_command(name, payload):
     """Socket commands custom-set / custom-test; payload is the JSON after the command name.
     Returns {"ok", "message"} (JSON text). custom-test uses the request's "key" when present
@@ -454,31 +473,31 @@ def custom_command(name, payload):
         if not isinstance(data, dict):
             raise ValueError
     except ValueError:
-        return json.dumps({"ok": False, "message": "請求格式不正確"}, ensure_ascii=False)
+        return reply_json({"ok": False, "message": _t("請求格式不正確")})
     if name == "custom-set":
         base_url, message = providers.validate_custom_url(data.get("base_url"))
         model, model_message = providers.validate_custom_model(data.get("model"))
         if base_url is None or model is None:
-            reply = {"ok": False, "message": message if base_url is None else model_message}
+            reply = {"ok": False, "message": _t(message if base_url is None else model_message)}
         else:
             update_conf({"custom_url": base_url, "custom_model": model})
-            reply = {"ok": True, "message": "已儲存"}
+            reply = {"ok": True, "message": _t("已儲存")}
     elif "key" in data and not isinstance(data["key"], str):
-        reply = {"ok": False, "message": "金鑰格式不正確"}
+        reply = {"ok": False, "message": _t("金鑰格式不正確")}
     elif "key" not in data:
         ok, message, note = cloud_polish.test_custom_stored(
             data.get("base_url"), data.get("model"), custom_settings()[0], vendor_key("custom"),
             opener=CUSTOM_TEST_OPENER)
-        reply = {"ok": ok, "message": message + ("\n" + note if note else "")}
+        reply = {"ok": ok, "message": _t(message) + ("\n" + _t(note) if note else "")}
     else:
         key, message = providers.validate_key("custom", data["key"])
         if key is None:
-            reply = {"ok": False, "message": message}
+            reply = {"ok": False, "message": _t(message)}
         else:
             ok, message = cloud_polish.test_custom(data.get("base_url"), key, data.get("model"),
                                                    opener=CUSTOM_TEST_OPENER)
-            reply = {"ok": ok, "message": message}
-    return json.dumps(reply, ensure_ascii=False)
+            reply = {"ok": ok, "message": _t(message)}
+    return reply_json(reply)
 
 
 CUSTOM_TEST_OPENER = urllib.request.urlopen  # looked up at call time so tests can swap it
@@ -513,29 +532,47 @@ def local_command(name, vendor, payload=""):
         if not isinstance(data, dict) or vendor not in providers.local_vendors():
             raise ValueError
     except ValueError:
-        return json.dumps({"ok": False, "message": "請求格式不正確"}, ensure_ascii=False)
+        return reply_json({"ok": False, "message": _t("請求格式不正確")})
     if name == "local-set":
         model, message = providers.validate_custom_model(data.get("model"))
         if model is None:
-            return json.dumps({"ok": False, "message": message}, ensure_ascii=False)
+            return reply_json({"ok": False, "message": _t(message)})
         update_conf({providers.provider(vendor)["model_key"]: model})
-        return json.dumps({"ok": True, "message": "已儲存"}, ensure_ascii=False)
+        return reply_json({"ok": True, "message": _t("已儲存")})
     ok, message = cloud_polish.test_local(vendor, data.get("model"), opener=LOCAL_TEST_OPENER)
-    return json.dumps({"ok": ok, "message": message}, ensure_ascii=False)
+    return reply_json({"ok": ok, "message": _t(message)})
 
 
-def process_text(text, mode, normalize, vocab=None, info=None, translate=None):
+def with_sentence_end(text, spoken):
+    """The delivered text: the spoken language's sentence_end appended to non-empty text that does not
+    already end in whitespace (same rule as the Mac server; archived text never gets it)."""
+    if not text or text[-1].isspace():
+        return text
+    return text + spoken.sentence_end
+
+
+def translate_for(translate, spoken):
+    """The translate code to use for this sentence: translation assumes Mandarin input, so any other
+    spoken language skips the setting (logged)."""
+    if translate and spoken is not None and spoken.id != languages.DEFAULT:
+        log("translate=%s skipped: speak=%s" % (translate, spoken.id))
+        return None
+    return translate
+
+
+def process_text(text, mode, normalize, vocab=None, info=None, translate=None, spoken=None):
     """Return (text, warning). `info`, when given, receives polish_engine, translate and translated.
     `translate` is a language code (the caller reads the setting once per sentence); default None
     keeps the old behavior, and this function then never reads the translate setting."""
     if info is None:
         info = {}
-    translate = translation.parse(translate)
+    translate = translation.parse(translate_for(translation.parse(translate), spoken))
+    spoken_extra = {"spoken": spoken} if spoken is not None and spoken.id != languages.DEFAULT else {}
     polishers = []
     disabled = None
     if mode == "ai" and len(text.strip()) >= (1 if translate else 3):
         if not ai_enabled():
-            disabled = "AI 潤飾已在設定中關閉，只做規則整理。"
+            disabled = N_("AI 潤飾已在設定中關閉，只做規則整理。")
         else:
             polishers = pipeline.build_polishers(
                 read_conf().get("polish", "groq").lower(),
@@ -544,10 +581,11 @@ def process_text(text, mode, normalize, vocab=None, info=None, translate=None):
                     "deepseek": lambda: pipeline.DeepSeekPolisher(lambda t: ai_clean(t)),
                 },
                 key_for=vendor_key, log=log, custom_settings=custom_settings, local_model=local_model,
-                **({"translate": translate} if translate else {}))
+                **({"translate": translate} if translate else {}), **spoken_extra)
     result = pipeline.process(text, mode, polishers=polishers, normalize=normalize, vocab=vocab,
-                              clean=clean_filler_words, disabled_warning=disabled,
-                              **({"translate": translate} if translate else {}))
+                              clean=((lambda t: text_processing.clean_fillers(t, spoken)) if spoken_extra else clean_filler_words),
+                              disabled_warning=disabled,
+                              **({"translate": translate} if translate else {}), **spoken_extra)
     info["polish_engine"] = result.polish_engine
     info["translate"] = translate
     info["translated"] = bool(translate) and mode == "ai" and result.polish_engine not in ("rules", "none")
@@ -555,14 +593,25 @@ def process_text(text, mode, normalize, vocab=None, info=None, translate=None):
     return result.text, result.warning
 
 
+def warning_text(warning):
+    """A backend warning (Chinese, as the shared modules produce it) in the UI language."""
+    return _t(warning)
+
+
+def announce_warning(warning):
+    """The one warning that is shown to the user (the others only go to the log)."""
+    if warning == translation.FAILED_WARNING:
+        notify("VoiceTyper", warning_text(warning), timeout=4000)
+
+
 def deepseek_problem(original, result):
     """與 Mac deepseek_problem 相同。"""
     if not result:
-        return "DeepSeek 回傳空白，已改用規則整理。"
+        return N_("DeepSeek 回傳空白，已改用規則整理。")
     if len(result) > len(original) * 1.5 + 10:
-        return "DeepSeek 結果異常偏長（疑似回答內容），已改用規則整理。"
+        return N_("DeepSeek 結果異常偏長（疑似回答內容），已改用規則整理。")
     if len(original) >= 20 and len(result) < len(original) * 0.2:
-        return "DeepSeek 結果異常偏短，已改用規則整理。"
+        return N_("DeepSeek 結果異常偏短，已改用規則整理。")
     return None
 
 
@@ -571,14 +620,14 @@ def ai_clean(text):
     if len(text.strip()) < 3:
         return text, None
     if not ai_enabled():
-        return text, "AI 潤飾已在設定中關閉，只做規則整理。"
+        return text, N_("AI 潤飾已在設定中關閉，只做規則整理。")
     try:
         with open(KEYFILE, encoding="utf-8") as handle:
             key = handle.read().strip()
     except OSError:
         key = ""
     if not key:
-        return text, "找不到 DeepSeek 金鑰，已改用規則整理。"
+        return text, N_("找不到 DeepSeek 金鑰，已改用規則整理。")
     try:
         out = cloud_polish.openai_chat(
             providers.provider("deepseek")["base_url"], key, AI_MODEL, SYSTEM_PROMPT, text,
@@ -589,10 +638,10 @@ def ai_clean(text):
         log("ai_clean failed: HTTP %d" % e.code)
         if e.code in (401, 403):
             return text, DEEPSEEK_REJECTED_WARNING
-        return text, "DeepSeek 未回應，已改用規則整理。"
+        return text, N_("DeepSeek 未回應，已改用規則整理。")
     except Exception as e:
         log("ai_clean failed:", type(e).__name__)
-        return text, "DeepSeek 未回應，已改用規則整理。"
+        return text, N_("DeepSeek 未回應，已改用規則整理。")
 
 
 def select_focused(candidates):
@@ -689,30 +738,30 @@ def delivery_action(kind):
 
 def fallback_reason(kind):
     if kind == "secure":
-        return "目前輸入框是安全輸入欄位"
+        return _t("目前輸入框是安全輸入欄位")
     if kind == "readonly":
-        return "目前輸入框是唯讀欄位"
+        return _t("目前輸入框是唯讀欄位")
     if kind == "unavailable":
-        return "無法確認可編輯欄位"
-    return "目前沒有可編輯的輸入欄位"
+        return _t("無法確認可編輯欄位")
+    return _t("目前沒有可編輯的輸入欄位")
 
 
 def fallback_window_body(text, reason, copied=True):
     hint = (
-        "文字已留在剪貼簿。點回要輸入的位置，按 Ctrl+V 即可貼上。\n"
-        "這段文字可以選取複製。關閉視窗不會清除剪貼簿。"
+        _t("文字已留在剪貼簿。點回要輸入的位置，按 Ctrl+V 即可貼上。\n"
+           "這段文字可以選取複製。關閉視窗不會清除剪貼簿。")
         if copied else
-        "未能複製到剪貼簿。請選取上方文字，按 Ctrl+C 複製。"
+        _t("未能複製到剪貼簿。請選取上方文字，按 Ctrl+C 複製。")
     )
-    return "未自動輸入：%s\n\n%s\n\n%s" % (reason, text, hint)
+    return _t("未自動輸入：%s\n\n%s\n\n%s") % (reason, text, hint)
 
 
 def fallback_window_command(copied=True):
     return [
         "zenity", "--text-info", "--no-markup",
-        "--title=VoiceTyper · " + ("已複製到剪貼簿" if copied else "未能複製，請選取文字"),
+        "--title=VoiceTyper · " + (_t("已複製到剪貼簿") if copied else _t("未能複製，請選取文字")),
         "--width=520", "--height=360",
-        "--ok-label=關閉",
+        "--ok-label=" + _t("關閉"),
     ]
 
 
@@ -742,7 +791,7 @@ def perform_delivery(text, classify, copy_text, paste_keys, show_fallback, notif
         return "fallback"
     copied = bool(copy_text(text))
     if not copied:
-        show_fallback(text, "無法準備剪貼簿", False)
+        show_fallback(text, _t("無法準備剪貼簿"), False)
         return "fallback"
     sleep(CLIPBOARD_SETTLE_SECONDS)
     kind = classify()
@@ -751,7 +800,7 @@ def perform_delivery(text, classify, copy_text, paste_keys, show_fallback, notif
         show_fallback(text, fallback_reason(kind), True)
         return "fallback"
     if not paste_keys():
-        show_fallback(text, "自動貼上未成功", True)
+        show_fallback(text, _t("自動貼上未成功"), True)
         return "fallback"
     return action
 
@@ -806,6 +855,9 @@ class Daemon:
     def normalize(self, text):
         if not text:
             return text
+        spoken = getattr(self, "last_spoken", None)
+        if spoken is not None and not spoken.traditional:
+            return text.strip()  # same as text_processing.normalize_text for e.g. English
         keep = getattr(getattr(self, "last_vocab", None), "keep_words", ())
         return fix_punct(to_traditional(text, extra_keep=keep))
 
@@ -848,7 +900,7 @@ class Daemon:
         dur = time.time() - self.t0
         if dur < MIN_SECONDS or not os.path.exists(WAV):
             self.state = "idle"
-            notify("VoiceTyper", "錄音太短，已略過", timeout=1500)
+            notify("VoiceTyper", _t("錄音太短，已略過"), timeout=1500)
             return
         self.state = "busy"
         if self.ibus is None:
@@ -875,6 +927,9 @@ class Daemon:
         return path
 
     def transcribe(self, path):
+        # work() fixes sentence_spoken once per sentence; the "file" command reads the setting itself
+        spoken = getattr(self, "sentence_spoken", None) or get_speak()
+        self.last_spoken = spoken
         self.last_corrections = []
         self.last_no_speech = False
         try:
@@ -894,27 +949,30 @@ class Daemon:
                 log("speech gate passed | reason=%s rms=%.4f segments=%d"
                     % (gate.reason, gate.rms, gate.segments))
         loaded = vocabulary.load_vocabulary(VOCAB_PATH, log=log)  # fresh each time: edits apply next utterance
-        vocab = pipeline.vocab_or_builtin(loaded)
+        vocab = pipeline.vocab_or_builtin(loaded, spoken)
         self.last_vocab = vocab
         if loaded is not None:
-            terms = vocabulary.asr_prompt_terms(vocab, budget=ASR_PROMPT_BUDGET)
-            prompt = cloud_asr.build_prompt(terms)
+            terms = vocabulary.asr_prompt_terms(vocab, budget=ASR_PROMPT_BUDGET, prefix=spoken.asr_prefix,
+                                                suffix=spoken.asr_suffix, sep=spoken.asr_sep)
+            prompt = cloud_asr.build_prompt(terms, spoken)
             log("vocabulary words=%d groups=%d corrections=%d prompt_terms=%d est_tokens=%d"
                 % (len(vocab.words), len(vocab.groups), len(vocab.corrections), len(terms),
                    vocabulary.estimate_tokens(prompt)))
         else:
-            prompt = cloud_asr.build_prompt(cloud_asr.DEFAULT_VOCABULARY)
+            prompt = cloud_asr.build_prompt([w for w in cloud_asr.DEFAULT_VOCABULARY
+                                            if w.isascii() or not spoken.builtin_ascii_only], spoken)
             log("vocabulary missing, using built-in list")
         self.engine_corrections = vocab.corrections  # read by transcribe_engine
         return self.transcribe_engine(path, prompt)
 
     def transcribe_engine(self, path, prompt):
+        spoken = getattr(self, "last_spoken", None) or get_speak()
         transcribers = []
         key = None
         if read_conf().get("asr", "groq").lower() != "local":
             key = cloud_asr.read_key(GROQ_KEYFILE)
         if key:
-            transcribers.append(pipeline.GroqTranscriber(key, log=log))
+            transcribers.append(pipeline.GroqTranscriber(key, log=log, language=spoken.whisper))
         transcribers.append(LocalTranscriber(self, after_groq_failure=bool(key)))
         result = pipeline.transcribe(path, transcribers=transcribers, prompt=prompt,
                                      normalize=self.normalize, log=log,
@@ -934,7 +992,7 @@ class Daemon:
         """Local decode -> unfiltered Whisper-style segments dict (pipeline filters/normalizes)."""
         path = self.load_audio(path)
         segs, info = self.model.transcribe(
-            path, language="zh", beam_size=5, vad_filter=True,
+            path, language=get_speak().whisper, beam_size=5, vad_filter=True,
             initial_prompt=PROMPT, hotwords=HOTWORDS, condition_on_previous_text=False,
             no_speech_threshold=0.5, log_prob_threshold=-1.0,
         )
@@ -966,7 +1024,9 @@ class Daemon:
         polish_info = {"polish_engine": "none"}
         asr_text = final_text = ""
         mode = get_mode()
-        translate = get_translate()  # once per sentence: a changed setting applies to the next one
+        spoken = get_speak()  # once per sentence, like translate: a changed setting applies to the next one
+        self.sentence_spoken = spoken
+        translate = translate_for(get_translate(), spoken)
         stage = "asr"
         try:
             t = time.time()
@@ -978,32 +1038,32 @@ class Daemon:
             if not text:
                 if getattr(self, "last_no_speech", False):
                     result = "no_speech"
-                    notify("VoiceTyper", "未偵測到語音", timeout=1500)
+                    notify("VoiceTyper", _t("未偵測到語音"), timeout=1500)
                     return
                 result = "empty"
-                notify("VoiceTyper", "沒有聽到內容", timeout=1500)
+                notify("VoiceTyper", _t("沒有聽到內容"), timeout=1500)
                 return
             stage = "polish"
             t = time.time()
             text, warning = process_text(text, mode, self.normalize,
                                          vocab=self.last_vocab, info=polish_info,
-                                         **({"translate": translate} if translate else {}))
+                                         **({"translate": translate} if translate else {}),
+                                         **({"spoken": spoken} if spoken.id != languages.DEFAULT else {}))
             final_text = text
             for vendor in polish_info.get("key_rejected", ()):
                 notify_key_rejected(vendor, "polish")
             timing["polish"] = time.time() - t
-            log("processed mode=%s chars=%d elapsed=%.1fs" % (mode, len(text), timing["polish"]))
+            log("processed mode=%s chars=%d elapsed=%.1fs speak=%s" % (mode, len(text), timing["polish"], spoken.id))
             t = time.time()
-            result = self.output(text, warning=warning) or "done"
+            result = self.output(with_sentence_end(text, spoken), warning=warning) or "done"
             timing["deliver"] = time.time() - t
-            if warning == translation.FAILED_WARNING:  # the only warning that is announced
-                notify("VoiceTyper", translation.FAILED_WARNING, timeout=4000)
+            announce_warning(warning)
         except Exception as e:
             log("error", repr(e))
             # A crash after a rejection (e.g. local fallback failing) must not hide the bad key.
             for vendor in getattr(e, "key_rejected", ()):
                 notify_key_rejected(vendor, stage)
-            notify("VoiceTyper 錯誤", str(e), timeout=5000, urgency="critical")
+            notify(_t("VoiceTyper 錯誤"), _t(str(e)), timeout=5000, urgency="critical")
         finally:
             d = self.last_decode
             total = self.stop_seconds + time.time() - t_start
@@ -1021,6 +1081,7 @@ class Daemon:
                    asr_label, polish_info["polish_engine"]))
             self.archive(asr_text, final_text, mode, result, timing, d, polish_info["polish_engine"])
             self.early_focus = self.early_focus_thread = None  # never reuse across utterances
+            self.sentence_spoken = None
             self.state = "idle"
 
     def archive(self, asr_text, final_text, mode, result, timing, decode, polish_engine="none"):
@@ -1040,9 +1101,9 @@ class Daemon:
         except Exception as e:
             log("archive failed:", type(e).__name__)
 
-    def show_result_window(self, text, reason="無法確認可編輯欄位", copied=True):
+    def show_result_window(self, text, reason=None, copied=True):
         """Show the full transcript in a selectable zenity text view."""
-        body = fallback_window_body(text, reason, copied=copied)
+        body = fallback_window_body(text, reason or fallback_reason("unavailable"), copied=copied)
         try:
             proc = subprocess.Popen(
                 fallback_window_command(copied=copied),
@@ -1054,7 +1115,7 @@ class Daemon:
             proc.stdin.close()
         except Exception as e:
             log("zenity failed", type(e).__name__)
-            title = "📋 已複製到剪貼簿" if copied else "📋 未能複製到剪貼簿"
+            title = _t("📋 已複製到剪貼簿") if copied else _t("📋 未能複製到剪貼簿")
             notify(title, text, timeout=8000)
 
     def desktop_focus(self):
@@ -1161,9 +1222,9 @@ class Daemon:
         def show(value, reason, copied):
             self.show_result_window(value, reason=reason, copied=copied)
             if copied:
-                notify("📋 已複製到剪貼簿", value + "\n（已複製到剪貼簿，請按 Ctrl+V 貼上）", timeout=6000)
+                notify(_t("📋 已複製到剪貼簿"), value + _t("\n（已複製到剪貼簿，請按 Ctrl+V 貼上）"), timeout=6000)
             else:
-                notify("📋 未能複製到剪貼簿", value, timeout=6000)
+                notify(_t("📋 未能複製到剪貼簿"), value, timeout=6000)
 
         action = perform_delivery(
             text,
@@ -1216,7 +1277,7 @@ class Daemon:
                 elif self.state == "recording":
                     self.stop()
                 else:
-                    notify("VoiceTyper", "還在辨識上一段，請稍候", timeout=1200)
+                    notify("VoiceTyper", _t("還在辨識上一段，請稍候"), timeout=1200)
             elif cmd == "cancel":
                 self.cancel()
             elif cmd == "status":
@@ -1225,12 +1286,13 @@ class Daemon:
                 asr = "local" if read_conf().get("asr", "groq").lower() == "local" else "groq"
                 has_key = bool(cloud_asr.read_key(GROQ_KEYFILE))
                 keys, rejected = key_status()
-                engine = ("Groq " + cloud_asr.DEFAULT_MODEL + "（雲端）"
-                          if asr == "groq" and has_key else "small · CPU int8（本機）")
+                engine = ("Groq " + cloud_asr.DEFAULT_MODEL + _t("（雲端）")
+                          if asr == "groq" and has_key else "small · CPU int8" + _t("（本機）"))
                 return json.dumps({"state": self.state, "mode": get_mode(), "deepseek": ai_enabled(),
                                    "engine": engine, "asr": asr, "polish": polish_provider(),
                                    "translate": get_translate() or "off",
                                    "translate_languages": translate_languages(),
+                                   "speak": get_speak().id, "speak_languages": speak_languages(),
                                    "groq_key": has_key, "keys": keys, "rejected": rejected,
                                    "custom": {"configured": all(custom_settings())},
                                    **local_vendor_status(),
@@ -1243,6 +1305,10 @@ class Daemon:
                 if cmd[10:] not in ("off",) + tuple(code for code, _, _ in translation.LANGUAGES):
                     return "error"
                 update_conf({"translate": cmd[10:]})
+            elif cmd.startswith("speak "):
+                if cmd[6:] not in tuple(entry.id for entry in languages.SPOKEN):
+                    return "error"
+                update_conf({"speak": cmd[6:]})
             elif cmd.startswith("polish "):
                 if not providers.is_valid_polish(cmd[7:]):
                     return "error"
@@ -1263,8 +1329,8 @@ class Daemon:
                 on = not ai_enabled()
                 set_ai(on)
                 notify(
-                    "VoiceTyper AI 修正：" + ("開啟" if on else "關閉"),
-                    "會用 AI 去除贅詞、處理改口" if on else "只輸出原始辨識文字",
+                    _t("VoiceTyper AI 修正：%s") % (_t("開啟") if on else _t_state("關閉")),
+                    _t("會用 AI 去除贅詞、處理改口") if on else _t("只輸出原始辨識文字"),
                     timeout=2500,
                 )
                 return "ai=" + ("on" if on else "off")
@@ -1272,7 +1338,7 @@ class Daemon:
                 cleaned, warning = ai_clean(cmd[6:])
                 if warning:
                     cleaned = self.normalize(clean_filler_words(cmd[6:]))
-                    return cleaned + "\n(" + warning + ")"
+                    return cleaned + "\n(" + warning_text(warning) + ")"
                 return self.normalize(cleaned)
             elif cmd.startswith("file "):
                 return self.transcribe(cmd[5:])

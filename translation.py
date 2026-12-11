@@ -1,10 +1,12 @@
 """Translate-output support shared by every platform (stdlib only)."""
 
+from ui_text import tr
+
 # (code, name in Chinese, name in the language itself), in menu order.
 LANGUAGES = (
-    ("en", "英文", "English"),
-    ("ja", "日文", "日本語"),
-    ("ko", "韓文", "한국어"),
+    ("en", tr("英文"), "English"),
+    ("ja", tr("日文"), "日本語"),
+    ("ko", tr("韓文"), "한국어"),
 )
 
 _ENGLISH_NAMES = {"en": "English", "ja": "Japanese", "ko": "Korean"}
@@ -63,28 +65,28 @@ def _is_cjk(ch):
     return _HAN(ch) or _KANA(ch) or _HANGUL(ch)
 
 
-FAILED_WARNING = "翻譯失敗，已送出中文。"
+FAILED_WARNING = tr("翻譯失敗，已送出中文。")
 
 
 def problem(original, result, lang):
     """None when `result` is an acceptable translation of `original`, else a warning string."""
     if not result or not result.strip():
-        return "翻譯結果是空白。"
+        return tr("翻譯結果是空白。")
     if result.strip() == original.strip():
-        return "翻譯結果和原文相同，沒有翻譯。"
+        return tr("翻譯結果和原文相同，沒有翻譯。")
     limit = len(original) * 6 + 20 if lang == "en" else len(original) * 3 + 10
     if len(result) > limit:
-        return "翻譯結果異常偏長（疑似回答內容）。"
+        return tr("翻譯結果異常偏長（疑似回答內容）。")
     if len(original) >= 20 and len(result) < len(original) * 0.3:
-        return "翻譯結果異常偏短。"
+        return tr("翻譯結果異常偏短。")
     if lang == "en":
         letters = [ch for ch in result if not ch.isspace()]
         if sum(_is_cjk(ch) for ch in letters) > len(letters) * 0.3:
-            return "翻譯結果還是中日韓文字，沒有翻成英文。"
+            return tr("翻譯結果還是中日韓文字，沒有翻成英文。")
     elif lang == "ja" and not any(_KANA(ch) for ch in result):
-        return "翻譯結果沒有日文假名，不像日文。"
+        return tr("翻譯結果沒有日文假名，不像日文。")
     elif lang == "ko" and not any(_HANGUL(ch) for ch in result):
-        return "翻譯結果沒有韓文字母，不像韓文。"
+        return tr("翻譯結果沒有韓文字母，不像韓文。")
     return None
 
 
@@ -92,8 +94,8 @@ def menu_label(setting):
     """Menu text of the translate switch: 「翻譯輸出：翻成英文」 or 「翻譯輸出：關閉」."""
     code = parse(setting)
     if code is None:
-        return "翻譯輸出：關閉"
-    return "翻譯輸出：翻成" + next(zh for c, zh, _ in LANGUAGES if c == code)
+        return tr("翻譯輸出：關閉")
+    return tr("翻譯輸出：翻成%s") % next(zh for c, zh, _ in LANGUAGES if c == code)
 
 
 def badge(setting):

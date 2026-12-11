@@ -24,7 +24,7 @@ It types into Chrome, VS Code and Electron apps, leaves your clipboard alone, an
 macOS ✅ · Linux (GNOME / IBus) ✅ · Windows: basic · Free Groq API · Fully offline mode · GPL-3.0
 *Powered by OpenAI Whisper & Groq (unofficial project)*
 
-> **Language scope today:** text clean-up and output are tuned for **Taiwanese Mandarin (Traditional Chinese)**. Since v1.3.0, Translate output lets you speak Mandarin and type English, Japanese or Korean; Simplified Chinese output and dictating in other languages are on the roadmap. The IME-based delivery described below is language-agnostic, and help adapting it to other languages is very welcome.
+> **Language scope today:** text clean-up and output are tuned for **Taiwanese Mandarin (Traditional Chinese)**. Since v1.3.0, Translate output lets you speak Mandarin and type English, Japanese or Korean. Since v1.4.0 you can also **dictate in English**, and the menus follow your system language (English unless the system is Chinese). Simplified Chinese output and dictating in Japanese or Korean are on the roadmap. The IME-based delivery described below is language-agnostic, and help adapting it to other languages is very welcome.
 
 
 ---
@@ -38,7 +38,8 @@ Most open-source voice-typing tools were built for plain English keyboards: they
 1. **Press the hotkey once to talk, press it again to stop.**
 2. **Fast cloud recognition plus clean-up** (Groq Whisper `large-v3` and a Qwen clean-up pass; falls back to an offline local model when the network is down; custom vocabulary and homophone fixes).
 3. **The text is committed through the OS input-method framework** (Linux `IBus`, macOS `Input Method Kit`) right at the cursor, then the tool switches back to your usual input method within milliseconds. No clipboard pollution, and nothing is typed into password fields.
-4. **Translate output (v1.3.0):** pick English, Japanese or Korean under "翻譯輸出" (Translate output) in the menu, speak Mandarin, and the translation appears at the cursor (if translation fails, the Mandarin text is sent and you get a notice).
+4. **Translate output (v1.3.0):** pick English, Japanese or Korean under "Translate output" in the menu, speak Mandarin, and the translation appears at the cursor (if translation fails, the Mandarin text is sent and you get a notice).
+5. **Dictate in English, English interface (v1.4.0):** set "Spoken language" to English in the menu and speak English: it is not turned into Chinese, punctuation stays half-width, and each sentence ends with a space. Menus, notices, settings pages and the Windows installer follow your system language: Chinese on a Chinese system, English otherwise.
 
 ---
 

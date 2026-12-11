@@ -6,6 +6,8 @@ import urllib.request
 import uuid
 
 import key_rejection
+import languages
+from ui_text import tr
 
 GROQ_URL = "https://api.groq.com/openai/v1/audio/transcriptions"
 DEFAULT_MODEL = "whisper-large-v3"
@@ -26,7 +28,10 @@ def read_key(path):
         return None
 
 
-def build_prompt(words):
+def build_prompt(words, spoken=None):
+    """The Whisper vocabulary prompt in the spoken language's wording (default: the zh-TW one)."""
+    if spoken is None:
+        spoken = languages.parse(None)
     seen = []
     for word in words or []:
         word = word.strip()
@@ -34,7 +39,7 @@ def build_prompt(words):
             seen.append(word)
     if not seen:
         return ""
-    return "常用詞：" + "、".join(seen) + "。"
+    return spoken.asr_prefix + spoken.asr_sep.join(seen) + spoken.asr_suffix
 
 
 def _squeeze(text):
@@ -123,19 +128,19 @@ def validate_groq_key(raw):
     """Return (key or None, short live-feedback message). Never echoes the key."""
     key = "".join((raw or "").split())
     if not key:
-        return None, "尚未輸入"
+        return None, tr("尚未輸入")
     typed = len(key)
     half = typed // 2
     doubled = typed % 2 == 0 and key[:half] == key[half:] and key.startswith("gsk_")
     if doubled:
         key = key[:half]
     if not key.startswith("gsk_"):
-        return None, "開頭應為 gsk_"
+        return None, tr("開頭應為 gsk_")
     if len(key) != 56:
-        return None, "已輸入 %d 字元，Groq 金鑰應為 56 字元" % typed
+        return None, tr("已輸入 %d 字元，Groq 金鑰應為 56 字元") % typed
     if doubled:
-        return key, "已輸入 %d 字元，看起來貼了兩次，已自動改成一份 ✓" % typed
-    return key, "已輸入 %d 字元 ✓ 格式正確" % typed
+        return key, tr("已輸入 %d 字元，看起來貼了兩次，已自動改成一份 ✓") % typed
+    return key, tr("已輸入 %d 字元 ✓ 格式正確") % typed
 
 
 MODELS_URL = "https://api.groq.com/openai/v1/models"
@@ -175,15 +180,15 @@ def check_groq_key(key, opener=urllib.request.urlopen, timeout=8):
     try:
         with opener(request, timeout=timeout) as response:
             response.read()
-        return True, "金鑰可用 ✓"
+        return True, tr("金鑰可用 ✓")
     except urllib.error.HTTPError as e:
         if e.code in (401, 403):
-            return False, "金鑰被拒絕，請到 Groq 後台重新產生"
+            return False, tr("金鑰被拒絕，請到 Groq 後台重新產生")
         if e.code == 429:
-            return True, "金鑰可用（目前達到用量上限）"
+            return True, tr("金鑰可用（目前達到用量上限）")
     except Exception:
         pass
-    return None, "無法連線到 Groq，金鑰已存但尚未驗證"
+    return None, tr("無法連線到 Groq，金鑰已存但尚未驗證")
 
 
 def save_key(path, key):

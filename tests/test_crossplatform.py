@@ -1,5 +1,6 @@
 """The same delivery and offline processing cases run against both Python adapters."""
 import json
+import os
 from pathlib import Path
 import sys
 import tempfile
@@ -10,6 +11,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "linux"))
 sys.path.insert(0, str(ROOT / "windows"))
+os.environ["LC_ALL"] = "zh_TW.UTF-8"  # these cases assert the Chinese UI wording
+os.environ.pop("LANGUAGE", None)  # LANGUAGE would outrank LC_ALL
 import voicetyper as linux
 import text_processing as shared
 from whispertyper_win import pipeline

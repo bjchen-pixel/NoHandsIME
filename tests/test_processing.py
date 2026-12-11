@@ -3,8 +3,9 @@ os.environ["WHISPERTYPER_NO_CLOUD"] = "1"  # 測試不連 DeepSeek
 import io
 import json
 import unittest
+import languages
 from unittest.mock import patch
-from text_processing import clean_filler_words, fix_punctuation, normalize_text, to_traditional
+from text_processing import clean_fillers, clean_filler_words, fix_punctuation, normalize_text, to_traditional
 
 
 class ProcessingTests(unittest.TestCase):
@@ -104,3 +105,60 @@ class TraditionalConversionTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class SpokenNormalizeTests(unittest.TestCase):
+    EN = languages.parse("en")
+    ZH = languages.parse("zh-TW")
+
+    def test_english_is_not_converted_to_traditional_chinese(self):
+        self.assertEqual(normalize_text("open 软件 now", spoken=self.EN), "open 软件 now")
+
+    def test_english_punctuation_stays_halfwidth_and_untouched(self):
+        for text in ("Hello, world.", "Wait... what?!", "It costs $3.50; really: yes.", "e.g. a.m. 10:30"):
+            self.assertEqual(normalize_text(text, spoken=self.EN), text)
+
+    def test_english_surrounding_whitespace_is_trimmed_and_empty_stays_empty(self):
+        self.assertEqual(normalize_text("  Hello.\n", spoken=self.EN), "Hello.")
+        self.assertEqual(normalize_text("", spoken=self.EN), "")
+
+    def test_traditional_chinese_entry_normalizes_exactly_as_before(self):
+        for text in ("软件,你好.", "游錫堃.", "萬里长征!"):
+            self.assertEqual(normalize_text(text, spoken=self.ZH), normalize_text(text))
+        self.assertEqual(normalize_text("软件,你好.", spoken=self.ZH), "軟體，你好。")
+
+
+class EnglishFillerTests(unittest.TestCase):
+    EN = languages.parse("en")
+
+    def clean(self, text):
+        return clean_fillers(text, self.EN)
+
+    def test_filler_at_the_start_and_in_the_middle_is_removed_with_its_commas(self):
+        self.assertEqual(self.clean("Um, I have a meeting at four."), "I have a meeting at four.")
+        self.assertEqual(self.clean("I wanted, um, to say thanks."), "I wanted to say thanks.")
+        self.assertEqual(self.clean("I think um the plan works."), "I think the plan works.")
+        self.assertEqual(self.clean("It works, uh."), "It works.")
+
+    def test_every_listed_filler_goes_in_any_letter_case(self):
+        for word in ("um", "uh", "er", "erm", "ah", "hmm", "Um", "UH", "Hmm", "ERM"):
+            self.assertEqual(self.clean("So %s we start." % word), "So we start.", word)
+
+    def test_traditional_chinese_entry_cleans_exactly_like_the_chinese_cleaner(self):
+        for text in ("嗯，呃，那個，明天討論 API。", "那個人就是說明文件的作者，預算 3.5 萬。", "um, hello"):
+            self.assertEqual(clean_fillers(text, languages.parse("zh-TW")), clean_filler_words(text))
+            self.assertEqual(clean_fillers(text), clean_filler_words(text))
+
+    def test_words_that_merely_contain_a_filler_and_risky_words_are_kept(self):
+        for text in ("The umbrella is in the hummus shop.", "Ahmed said uh-huh and uh-oh.", "Her error was minor.",
+                     "To err is human.", "It was like, you know, so well done.", "Wait... what? 3.5, ok!"):
+            self.assertEqual(self.clean(text), text)
+
+    def test_a_filler_that_is_a_sentence_of_its_own_disappears_and_the_next_one_stays_capitalized(self):
+        self.assertEqual(self.clean("Yes. Um. Then we ship."), "Yes. Then we ship.")
+        self.assertEqual(self.clean("Yes. Um, then we ship."), "Yes. Then we ship.")
+        self.assertEqual(self.clean("Um, the plan works."), "The plan works.")
+        self.assertEqual(self.clean("um the plan works."), "the plan works.")
+
+    def test_only_fillers_leaves_nothing(self):
+        self.assertEqual(self.clean("Um, uh."), "")

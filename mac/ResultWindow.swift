@@ -20,7 +20,7 @@ final class FallbackResultWindowController: NSWindowController {
             backing: .buffered,
             defer: false
         )
-        panel.title = "辨識文字"
+        panel.title = NSLocalizedString("辨識文字", comment: "")
         panel.minSize = NSSize(width: 440, height: 320)
         panel.level = .floating
         panel.isFloatingPanel = true
@@ -61,7 +61,7 @@ final class FallbackResultWindowController: NSWindowController {
         transcript.textContainerInset = NSSize(width: 12, height: 12)
         transcript.autoresizingMask = [.width]
         transcript.textContainer?.widthTracksTextView = true
-        transcript.setAccessibilityLabel("辨識文字內容")
+        transcript.setAccessibilityLabel(NSLocalizedString("辨識文字內容", comment: ""))
 
         let scroll = NSScrollView()
         scroll.borderType = .bezelBorder
@@ -71,10 +71,10 @@ final class FallbackResultWindowController: NSWindowController {
         scroll.widthAnchor.constraint(equalTo: content.widthAnchor).isActive = true
         scroll.heightAnchor.constraint(greaterThanOrEqualToConstant: 120).isActive = true
 
-        let copy = NSButton(title: "複製文字", target: self, action: #selector(copyTranscript))
+        let copy = NSButton(title: NSLocalizedString("複製文字", comment: ""), target: self, action: #selector(copyTranscript))
         copy.bezelColor = .controlAccentColor
         copy.refusesFirstResponder = true
-        let close = NSButton(title: "關閉", target: self, action: #selector(closePanel))
+        let close = NSButton(title: NSLocalizedString("關閉", comment: ""), target: self, action: #selector(closePanel))
         close.refusesFirstResponder = true
         let spacer = NSView()
         spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
@@ -85,7 +85,7 @@ final class FallbackResultWindowController: NSWindowController {
         content.addArrangedSubview(actions)
         actions.widthAnchor.constraint(equalTo: content.widthAnchor).isActive = true
 
-        let note = NSTextField(wrappingLabelWithString: "點回要輸入的位置，按 ⌘V 即可貼上。關閉視窗不會清除剪貼簿。")
+        let note = NSTextField(wrappingLabelWithString: NSLocalizedString("點回要輸入的位置，按 ⌘V 即可貼上。關閉視窗不會清除剪貼簿。", comment: ""))
         note.font = .systemFont(ofSize: 12)
         note.textColor = .secondaryLabelColor
         content.addArrangedSubview(note)
@@ -97,7 +97,7 @@ final class FallbackResultWindowController: NSWindowController {
     func display(text: String, reason: String, copied: Bool) {
         transcript.string = text
         transcript.scrollToBeginningOfDocument(nil)
-        self.reason.stringValue = "未自動輸入：" + reason
+        self.reason.stringValue = NSLocalizedString("未自動輸入：", comment: "") + reason
         updateCopyStatus(copied)
         if window?.isVisible != true, let frame = NSScreen.main?.visibleFrame, let window = window {
             window.setFrameOrigin(NSPoint(x: frame.midX - window.frame.width / 2, y: frame.minY + 110))
@@ -106,7 +106,7 @@ final class FallbackResultWindowController: NSWindowController {
     }
 
     private func updateCopyStatus(_ copied: Bool) {
-        status.stringValue = copied ? "已複製到剪貼簿，可直接貼上" : "文字已保留，未能複製；請按「複製文字」重試"
+        status.stringValue = copied ? NSLocalizedString("已複製到剪貼簿，可直接貼上", comment: "") : NSLocalizedString("文字已保留，未能複製；請按「複製文字」重試", comment: "")
     }
 
     func clear() {
@@ -134,7 +134,7 @@ final class ResultWindowController: NSWindowController {
             backing: .buffered,
             defer: false
         )
-        window.title = "最近結果"
+        window.title = NSLocalizedString("最近結果", comment: "")
         window.minSize = NSSize(width: 540, height: 460)
         window.isReleasedWhenClosed = false
         super.init(window: window)
@@ -159,7 +159,7 @@ final class ResultWindowController: NSWindowController {
         summary.widthAnchor.constraint(equalTo: content.widthAnchor).isActive = true
 
         var firstScroll: NSScrollView?
-        for (title, view, editable) in [("辨識原文（保留供對照）", rawView, false), ("整理結果（可編輯）", resultView, true)] {
+        for (title, view, editable) in [(NSLocalizedString("辨識原文（保留供對照）", comment: ""), rawView, false), (NSLocalizedString("整理結果（可編輯）", comment: ""), resultView, true)] {
             let label = NSTextField(labelWithString: title)
             label.font = .systemFont(ofSize: 13, weight: .semibold)
             label.textColor = .labelColor
@@ -191,12 +191,12 @@ final class ResultWindowController: NSWindowController {
             }
         }
 
-        let copyRawBtn = NSButton(title: "複製原文", target: self, action: #selector(copyRaw))
-        let copyResultBtn = NSButton(title: "複製結果", target: self, action: #selector(copyResult))
-        let retryBtn = NSButton(title: "重試最後錄音", target: self, action: #selector(retry))
+        let copyRawBtn = NSButton(title: NSLocalizedString("複製原文", comment: ""), target: self, action: #selector(copyRaw))
+        let copyResultBtn = NSButton(title: NSLocalizedString("複製結果", comment: ""), target: self, action: #selector(copyResult))
+        let retryBtn = NSButton(title: NSLocalizedString("重試最後錄音", comment: ""), target: self, action: #selector(retry))
         let spacer = NSView()
         spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        let pasteBtn = NSButton(title: "貼到游標位置", target: self, action: #selector(pasteResult))
+        let pasteBtn = NSButton(title: NSLocalizedString("貼到游標位置", comment: ""), target: self, action: #selector(pasteResult))
         pasteBtn.bezelColor = .controlAccentColor
         pasteBtn.keyEquivalent = "\r"
         pasteBtn.keyEquivalentModifierMask = [.command]
@@ -207,7 +207,7 @@ final class ResultWindowController: NSWindowController {
         content.addArrangedSubview(actions)
         actions.widthAnchor.constraint(equalTo: content.widthAnchor).isActive = true
 
-        let footnote = NSTextField(wrappingLabelWithString: "只保留本次開啟期間的最近結果。可直接修改整理結果後按 ⌘↩ 送出，或複製到剪貼簿。")
+        let footnote = NSTextField(wrappingLabelWithString: NSLocalizedString("只保留本次開啟期間的最近結果。可直接修改整理結果後按 ⌘↩ 送出，或複製到剪貼簿。", comment: ""))
         footnote.font = .systemFont(ofSize: 12)
         footnote.textColor = .secondaryLabelColor
         content.addArrangedSubview(footnote)

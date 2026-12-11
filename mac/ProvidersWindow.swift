@@ -9,11 +9,11 @@ struct ProviderKeyInfo {
 
     /// Spec §2: 尚未設定／尚未驗證／可以使用／被拒絕.
     var statusText: String {
-        guard present else { return "尚未設定" }
+        guard present else { return NSLocalizedString("尚未設定", comment: "") }
         switch verified {
-        case true?: return "可以使用 ✓"
-        case false?: return "被拒絕，請到後台重新產生"
-        case nil: return "尚未驗證"
+        case true?: return NSLocalizedString("可以使用 ✓", comment: "")
+        case false?: return NSLocalizedString("被拒絕，請到後台重新產生", comment: "")
+        case nil: return NSLocalizedString("尚未驗證", comment: "")
         }
     }
 }
@@ -32,8 +32,8 @@ final class ProvidersWindowController: NSWindowController, NSWindowDelegate {
     /// 「選模型…」 beside a local (Ollama, LM Studio) radio; the argument is the vendor id.
     var onOpenLocal: ((String) -> Void)?
 
-    private let asrGroq = NSButton(radioButtonWithTitle: "Groq（雲端，較準）", target: nil, action: nil)
-    private let asrLocal = NSButton(radioButtonWithTitle: "本機（不送雲端）", target: nil, action: nil)
+    private let asrGroq = NSButton(radioButtonWithTitle: NSLocalizedString("Groq（雲端，較準）", comment: ""), target: nil, action: nil)
+    private let asrLocal = NSButton(radioButtonWithTitle: NSLocalizedString("本機（不送雲端）", comment: ""), target: nil, action: nil)
     private var polishButtons: [(option: PolishOption, button: NSButton)] = []
     private let asrWarning = NSTextField(labelWithString: "")
     private let polishWarning = NSTextField(labelWithString: "")
@@ -55,7 +55,7 @@ final class ProvidersWindowController: NSWindowController, NSWindowDelegate {
         self.options = options
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 480, height: 400),
                               styleMask: [.titled, .closable], backing: .buffered, defer: false)
-        window.title = "服務與金鑰"
+        window.title = NSLocalizedString("服務與金鑰", comment: "")
         window.isReleasedWhenClosed = false
         super.init(window: window)
         window.delegate = self
@@ -106,17 +106,17 @@ final class ProvidersWindowController: NSWindowController, NSWindowDelegate {
         }
         customSide.textColor = .secondaryLabelColor
         customSide.font = .systemFont(ofSize: 12)
-        let customSettings = NSButton(title: "設定…", target: self, action: #selector(openCustomClicked))
+        let customSettings = NSButton(title: NSLocalizedString("設定…", comment: ""), target: self, action: #selector(openCustomClicked))
         customSettings.controlSize = .small
         customSettings.bezelStyle = .rounded
 
-        root.addArrangedSubview(header("語音辨識"))
+        root.addArrangedSubview(header(NSLocalizedString("語音辨識", comment: "")))
         root.addArrangedSubview(indented([asrGroq, asrWarning]))
         root.addArrangedSubview(indented([asrLocal]))
         root.setCustomSpacing(16, after: root.arrangedSubviews.last!)
 
-        root.addArrangedSubview(header("AI 整理用哪一家"))
-        root.addArrangedSubview(note("只在潤飾模式選「AI 整理」時使用；要不要用 AI 仍由選單的潤飾模式決定。"))
+        root.addArrangedSubview(header(NSLocalizedString("AI 整理用哪一家", comment: "")))
+        root.addArrangedSubview(note(NSLocalizedString("只在潤飾模式選「AI 整理」時使用；要不要用 AI 仍由選單的潤飾模式決定。", comment: "")))
         for (index, entry) in polishButtons.enumerated() {
             if entry.option.id == "custom" {
                 root.addArrangedSubview(indented([entry.button, customSide, customSettings]))
@@ -136,16 +136,16 @@ final class ProvidersWindowController: NSWindowController, NSWindowDelegate {
         }
         root.setCustomSpacing(16, after: root.arrangedSubviews.last!)
 
-        root.addArrangedSubview(header("金鑰"))
-        root.addArrangedSubview(note("金鑰依廠商存放：Groq 一把同時給辨識與 AI 整理用。只存在這台電腦（~/.config/whispertyper/，權限 600），不會顯示或寫進紀錄。"))
+        root.addArrangedSubview(header(NSLocalizedString("金鑰", comment: "")))
+        root.addArrangedSubview(note(NSLocalizedString("金鑰依廠商存放：Groq 一把同時給辨識與 AI 整理用。只存在這台電腦（~/.config/whispertyper/，權限 600），不會顯示或寫進紀錄。", comment: "")))
         for vendor in options.keys {
             let name = NSTextField(labelWithString: vendor.label)
             name.widthAnchor.constraint(equalToConstant: 80).isActive = true
-            let status = NSTextField(labelWithString: "尚未設定")
+            let status = NSTextField(labelWithString: NSLocalizedString("尚未設定", comment: ""))
             status.widthAnchor.constraint(equalToConstant: 200).isActive = true
-            let button = NSButton(title: "設定…", target: self, action: #selector(setKeyClicked(_:)))
+            let button = NSButton(title: NSLocalizedString("設定…", comment: ""), target: self, action: #selector(setKeyClicked(_:)))
             button.identifier = NSUserInterfaceItemIdentifier(vendor.id)
-            button.setAccessibilityLabel("設定 \(vendor.label) 金鑰")
+            button.setAccessibilityLabel(String(format: NSLocalizedString("設定 %@ 金鑰", comment: ""), vendor.label))
             statusLabels[vendor.id] = status
             keyButtons[vendor.id] = button
             root.addArrangedSubview(indented([name, status, button]))
@@ -155,7 +155,7 @@ final class ProvidersWindowController: NSWindowController, NSWindowDelegate {
             root.addArrangedSubview(indented([env]))
         }
 
-        let close = NSButton(title: "關閉", target: self, action: #selector(closeClicked))
+        let close = NSButton(title: NSLocalizedString("關閉", comment: ""), target: self, action: #selector(closeClicked))
         close.keyEquivalent = "\r"
         let bottom = NSStackView(views: [NSView(), close])
         bottom.orientation = .horizontal
@@ -188,7 +188,7 @@ final class ProvidersWindowController: NSWindowController, NSWindowDelegate {
         asrGroq.state = asr == "groq" ? .on : .off
         asrLocal.state = asr == "local" ? .on : .off
         let groq = keys["groq"] ?? ProviderKeyInfo()
-        asrWarning.stringValue = groq.present ? "" : "⚠ 尚未設定金鑰，會改用本機辨識"
+        asrWarning.stringValue = groq.present ? "" : NSLocalizedString("⚠ 尚未設定金鑰，會改用本機辨識", comment: "")
         for (index, entry) in polishButtons.enumerated() {
             let present = (keys[entry.option.id] ?? ProviderKeyInfo()).present
             entry.button.state = polish == entry.option.id ? .on : .off
@@ -205,9 +205,9 @@ final class ProvidersWindowController: NSWindowController, NSWindowDelegate {
             let info = keys[vendor.id] ?? ProviderKeyInfo()
             statusLabels[vendor.id]?.stringValue = info.statusText
             statusLabels[vendor.id]?.textColor = info.verified == false ? .systemRed : .labelColor
-            keyButtons[vendor.id]?.title = info.present ? "更換…" : "設定…"
+            keyButtons[vendor.id]?.title = info.present ? NSLocalizedString("更換…", comment: "") : NSLocalizedString("設定…", comment: "")
             envNotes[vendor.id]?.isHidden = !info.fromEnv
-            envNotes[vendor.id]?.stringValue = "目前使用環境變數的 \(vendor.label) 金鑰，在這裡更換不會生效。"
+            envNotes[vendor.id]?.stringValue = String(format: NSLocalizedString("目前使用環境變數的 %@ 金鑰，在這裡更換不會生效。", comment: ""), vendor.label)
         }
     }
 

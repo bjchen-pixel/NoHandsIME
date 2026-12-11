@@ -11,6 +11,8 @@ import tempfile
 import unittest
 
 import providers
+import swift_l10n
+import ui_text
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
@@ -54,11 +56,42 @@ class SwiftComputesWhatPythonDoesTests(unittest.TestCase):
             self.assertEqual(swift[key], expected[key], key)
 
 
+MAC_ONLY = {"自訂", "：", "辨識引擎未回應，請稍後再試。"}  # words only the Mac pages use; the backend never says them
+
+
+class EnglishWordingTests(unittest.TestCase):
+    """S12 U2: the Swift copies of the page wording read the same in English as providers.py does (ui_text.EN),
+    because both are the same Chinese key."""
+
+    def swift_keys(self):
+        keys = set()
+        for name in ("LocalPolish.swift", "CustomPolish.swift"):
+            for lit in swift_l10n.scan((ROOT / "mac" / name).read_text(encoding="utf-8")):
+                if lit.localized:
+                    keys.add(lit.key)
+        return keys - MAC_ONLY
+
+    def test_every_page_word_of_the_swift_copies_is_in_the_backend_table_with_the_same_english(self):
+        mac = dict(swift_l10n.parse_strings(
+            (ROOT / "mac/Resources/en.lproj/Localizable.strings").read_text(encoding="utf-8")))
+        problems = {}
+        for key in sorted(self.swift_keys()):
+            backend = ui_text.EN.get(key.replace("%@", "%s"))
+            if backend != mac[key].replace("%@", "%s"):
+                problems[key] = (mac[key], backend)
+        self.assertEqual(problems, {})
+
+    def test_providers_says_it_in_english_when_asked(self):
+        self.assertEqual(providers.local_side_text(False, "", "en"), ui_text.EN["尚未選模型"])
+        self.assertEqual(providers.local_status_text("ollama", None, "en"), ui_text.EN["偵測中…"])
+        self.assertEqual(providers.custom_side_text(False, "", "en"), ui_text.EN["尚未設定"])
+
+
 class WindowLabelTests(unittest.TestCase):
     def test_the_page_buttons_read_the_same_in_the_swift_window_code(self):
         code = strip_comments((ROOT / "mac" / "LocalPolishWindow.swift").read_text(encoding="utf-8"))
         for label in ("測試", "取消", "儲存"):
-            self.assertIn('NSButton(title: "%s"' % label, code, label)
+            self.assertIn('NSButton(title: NSLocalizedString("%s", comment: "")' % label, code, label)
         self.assertIn("LocalPolish.redetectButton", code)
         self.assertIn("LocalPolish.privacyNote", code)
 

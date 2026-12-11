@@ -19,7 +19,7 @@
 AppId={{8131DAF7-6E67-4144-8D53-94D87082F8D2}
 AppName=WhisperTyper
 AppVersion={#AppVersion}
-AppVerName=WhisperTyper 語音輸入 {#AppVersion}
+AppVerName={cm:DisplayName} {#AppVersion}
 AppPublisher=NoHandsIME
 AppPublisherURL=https://github.com/bjchen-pixel/NoHandsIME
 DefaultDirName={localappdata}\Programs\WhisperTyper
@@ -36,14 +36,44 @@ MinVersion=10.0
 AppMutex=Local\WhisperTyper.SingleInstance
 SetupIconFile=build\WhisperTyper.ico
 UninstallDisplayIcon={app}\windows\WhisperTyper.ico
-UninstallDisplayName=WhisperTyper 語音輸入
+UninstallDisplayName={cm:DisplayName}
+
+; Setup speaks the Windows display language: Chinese (Traditional or Simplified, by primary
+; language) gets Traditional Chinese, anything else English, the same rule as the app (text_en.py).
+ShowLanguageDialog=no
 
 [Languages]
+Name: "en"; MessagesFile: "compiler:Default.isl"
 Name: "cht"; MessagesFile: "ChineseTraditional.isl"
 
+[CustomMessages]
+; English system: the app's English name, as on the Mac (Info.plist display name).
+en.DisplayName=NoHandsIME (WhisperTyper)
+cht.DisplayName=WhisperTyper 語音輸入
+en.TaskAutostart=Start WhisperTyper when Windows starts
+cht.TaskAutostart=開機時自動啟動 WhisperTyper
+en.TaskDesktopIcon=Create a desktop shortcut
+cht.TaskDesktopIcon=建立桌面捷徑
+en.ShortcutComment=Press Right Alt to dictate
+cht.ShortcutComment=按右 Alt 語音輸入
+en.RunNow=Start WhisperTyper now
+cht.RunNow=立即啟動 WhisperTyper
+en.RegisteringTip=Registering the WhisperTyper input method (Windows will ask for administrator rights)...
+cht.RegisteringTip=正在註冊 WhisperTyper 輸入法（會詢問系統管理員權限）……
+en.TipFailed=The WhisperTyper input method was not registered.%nDictation still works, but the text will not be typed into the input box: it goes to the clipboard and a window opens, and you press Ctrl+V yourself.%nTo type automatically, run this installer again and choose Yes when asked for administrator rights.
+cht.TipFailed=WhisperTyper 輸入法沒有註冊成功。%n語音輸入仍可使用，但文字不會自動打進輸入框，而是放在剪貼簿並跳出視窗，需要手動按 Ctrl+V。%n要自動輸入，請重新執行這個安裝程式，並在詢問系統管理員權限時按「是」。
+en.UpdatingVC=Updating the Microsoft Visual C++ runtime (Windows will ask for administrator rights)...
+cht.UpdatingVC=正在更新 Microsoft Visual C++ 執行階段（會詢問系統管理員權限）……
+en.VCFailed=The Microsoft Visual C++ runtime was not updated (code %1).%nThe version on this computer is too old, and speech recognition may close as soon as it starts.%nDownload and install https://aka.ms/vs/17/release/vc_redist.x64.exe, then open WhisperTyper.
+cht.VCFailed=Microsoft Visual C++ 執行階段沒有更新成功（代碼 %1）。%n這台電腦的版本太舊，語音辨識可能一啟動就關閉。%n請到 https://aka.ms/vs/17/release/vc_redist.x64.exe 下載安裝後，再開啟 WhisperTyper。
+en.InstallingAsr=Downloading and installing the speech recognition components (needs internet, a few minutes; about 2 GB more with an NVIDIA graphics card)...
+cht.InstallingAsr=正在下載並安裝語音辨識元件（需要網路，約數分鐘；有 NVIDIA 顯示卡會多下載約 2 GB）……
+en.AsrFailed=Installing the speech recognition components failed (code %1).%nCheck your internet connection, then run this installer again.
+cht.AsrFailed=語音辨識元件安裝失敗（代碼 %1）。%n請確認網路連線後，重新執行這個安裝程式。
+
 [Tasks]
-Name: "autostart"; Description: "開機時自動啟動 WhisperTyper"
-Name: "desktopicon"; Description: "建立桌面捷徑"; Flags: unchecked
+Name: "autostart"; Description: "{cm:TaskAutostart}"
+Name: "desktopicon"; Description: "{cm:TaskDesktopIcon}"; Flags: unchecked
 
 [Files]
 ; Repo-root shared modules the Windows app imports (whispertyper_win puts {app} on sys.path;
@@ -57,6 +87,8 @@ Source: "..\..\key_rejection.py"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\providers.py"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\speech_gate.py"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\translation.py"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\languages.py"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\ui_text.py"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\vocabulary.py"; DestDir: "{app}"; Flags: ignoreversion
 ; License files exist only at the root of the public repo (NoHandsIME); the private repo keeps
 ; them under public/. Build the installer from the public repo so GPL terms ship with it.
@@ -79,15 +111,15 @@ Source: "{#TipDll}"; DestDir: "{app}\windows\tsf"; DestName: "{#TipName}"; Flags
 Source: "build\vc_redist.x64.exe"; DestDir: "{tmp}"; Flags: deleteafterinstall; Check: VCRedistNeeded
 
 [Icons]
-Name: "{autoprograms}\WhisperTyper"; Filename: "{app}\windows\start.bat"; WorkingDir: "{app}\windows"; IconFilename: "{app}\windows\WhisperTyper.ico"; Comment: "按右 Alt 語音輸入"; Flags: runminimized
-Name: "{autodesktop}\WhisperTyper"; Filename: "{app}\windows\start.bat"; WorkingDir: "{app}\windows"; IconFilename: "{app}\windows\WhisperTyper.ico"; Comment: "按右 Alt 語音輸入"; Flags: runminimized; Tasks: desktopicon
+Name: "{autoprograms}\WhisperTyper"; Filename: "{app}\windows\start.bat"; WorkingDir: "{app}\windows"; IconFilename: "{app}\windows\WhisperTyper.ico"; Comment: "{cm:ShortcutComment}"; Flags: runminimized
+Name: "{autodesktop}\WhisperTyper"; Filename: "{app}\windows\start.bat"; WorkingDir: "{app}\windows"; IconFilename: "{app}\windows\WhisperTyper.ico"; Comment: "{cm:ShortcutComment}"; Flags: runminimized; Tasks: desktopicon
 
 [Registry]
 ; Autostart value is written in [Code] (needs the downloaded Python's path); remove it on uninstall.
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "WhisperTyper"; Flags: uninsdeletevalue
 
 [Run]
-Filename: "{app}\windows\start.bat"; WorkingDir: "{app}\windows"; Description: "立即啟動 WhisperTyper"; Flags: postinstall nowait runminimized skipifsilent; Check: SetupSucceeded
+Filename: "{app}\windows\start.bat"; WorkingDir: "{app}\windows"; Description: "{cm:RunNow}"; Flags: postinstall nowait runminimized skipifsilent; Check: SetupSucceeded
 
 [InstallDelete]
 ; Files removed from the app in later versions (an upgrade leaves old files behind otherwise).
@@ -160,15 +192,13 @@ end;
 
 procedure RegisterTip;
 begin
-  WizardForm.StatusLabel.Caption := '正在註冊 WhisperTyper 輸入法（會詢問系統管理員權限）……';
+  WizardForm.StatusLabel.Caption := CustomMessage('RegisteringTip');
   if RunRegsvr32('/s "' + TipPath + '"') then
   begin
     DeleteOldTips;
     Exit;
   end;
-  MsgBox('WhisperTyper 輸入法沒有註冊成功。' + #13#10 +
-    '語音輸入仍可使用，但文字不會自動打進輸入框，而是放在剪貼簿並跳出視窗，需要手動按 Ctrl+V。' + #13#10 +
-    '要自動輸入，請重新執行這個安裝程式，並在詢問系統管理員權限時按「是」。', mbInformation, MB_OK);
+  MsgBox(CustomMessage('TipFailed'), mbInformation, MB_OK);
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
@@ -197,16 +227,13 @@ var
 begin
   if not VCRedistNeeded then
     Exit;
-  WizardForm.StatusLabel.Caption := '正在更新 Microsoft Visual C++ 執行階段（會詢問系統管理員權限）……';
+  WizardForm.StatusLabel.Caption := CustomMessage('UpdatingVC');
   { 0 = installed, 1638 = a newer one is already there, 3010 = installed, reboot pending. }
   if ShellExec('runas', ExpandConstant('{tmp}\vc_redist.x64.exe'), '/install /quiet /norestart', '',
                SW_SHOW, ewWaitUntilTerminated, ResultCode)
      and ((ResultCode = 0) or (ResultCode = 1638) or (ResultCode = 3010)) then
     Exit;
-  MsgBox('Microsoft Visual C++ 執行階段沒有更新成功（代碼 ' + IntToStr(ResultCode) + '）。' + #13#10 +
-    '這台電腦的版本太舊，語音辨識可能一啟動就關閉。' + #13#10 +
-    '請到 https://aka.ms/vs/17/release/vc_redist.x64.exe 下載安裝後，再開啟 WhisperTyper。',
-    mbError, MB_OK);
+  MsgBox(FmtMessage(CustomMessage('VCFailed'), [IntToStr(ResultCode)]), mbError, MB_OK);
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
@@ -218,14 +245,13 @@ begin
     Exit;
   InstallVCRedist;
   RegisterTip;
-  WizardForm.StatusLabel.Caption := '正在下載並安裝語音辨識元件（需要網路，約數分鐘；有 NVIDIA 顯示卡會多下載約 2 GB）……';
+  WizardForm.StatusLabel.Caption := CustomMessage('InstallingAsr');
   SetupOk := Exec(ExpandConstant('{cmd}'),
-    '/c ""' + ExpandConstant('{app}\windows\setup.bat') + '" /installer"',
+    '/c ""' + ExpandConstant('{app}\windows\setup.bat') + '" /installer ' + ActiveLanguage + '"',
     ExpandConstant('{app}\windows'), SW_SHOW, ewWaitUntilTerminated, ResultCode) and (ResultCode = 0);
   if not SetupOk then
   begin
-    MsgBox('語音辨識元件安裝失敗（代碼 ' + IntToStr(ResultCode) + '）。' + #13#10 +
-      '請確認網路連線後，重新執行這個安裝程式。', mbError, MB_OK);
+    MsgBox(FmtMessage(CustomMessage('AsrFailed'), [IntToStr(ResultCode)]), mbError, MB_OK);
     Exit;
   end;
   if WizardIsTaskSelected('autostart') then

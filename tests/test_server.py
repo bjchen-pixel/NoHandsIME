@@ -14,6 +14,7 @@ from unittest.mock import patch
 from pathlib import Path
 from http.server import ThreadingHTTPServer
 import numpy as np
+import languages
 import text_processing
 import whisper_server as module
 
@@ -412,6 +413,45 @@ class ServerTests(unittest.TestCase):
 
     def test_groq_gets_no_language_argument_when_language_is_none(self):
         self.assertNotIn('language', self.groq_kwargs(language=None))
+
+    def groq_language_via_http(self, **body):
+        seen = {}
+        def fake(wav_path, key, **kwargs):
+            seen.update(kwargs)
+            return {'text': '好'}
+        with patch.object(module.cloud_asr, 'groq_transcribe', fake), \
+             patch.object(module, 'get_groq_key', lambda: 'gsk_test'):
+            status, _ = self.request('/transcribe', {'wav_path': str(self.wav), 'mode': 'raw', **body})
+        self.assertEqual(status, 200)
+        return seen.get('language')
+
+    def test_request_without_language_uses_the_speak_setting_code(self):
+        self.assertEqual(self.groq_language_via_http(), 'zh')
+        fake = languages.Spoken('xx-YY', 'Fake', 'xx')
+        with patch.object(text_processing, 'speak_setting', lambda: fake):
+            self.assertEqual(self.groq_language_via_http(), 'xx')
+
+    def local_decode_language(self, **body):
+        seen = {}
+        def decode(audio, **options):
+            seen.update(options)
+            return {'text': '好'}
+        module.engine.decode = decode
+        self.config_path.write_text('asr=local\n')
+        status, _ = self.request('/transcribe', {'wav_path': str(self.wav), 'mode': 'raw', **body})
+        self.assertEqual(status, 200)
+        return seen.get('language')
+
+    def test_local_decoding_gets_the_speak_setting_code_when_request_has_no_language(self):
+        fake = languages.Spoken('xx-YY', 'Fake', 'xx')
+        with patch.object(text_processing, 'speak_setting', lambda: fake):
+            self.assertEqual(self.local_decode_language(), 'xx')
+            self.assertEqual(self.local_decode_language(language='en'), 'en')
+
+    def test_explicit_language_in_the_request_still_wins_over_the_setting(self):
+        fake = languages.Spoken('xx-YY', 'Fake', 'xx')
+        with patch.object(text_processing, 'speak_setting', lambda: fake):
+            self.assertEqual(self.groq_language_via_http(language='en'), 'en')
 
     def test_simplified_menu_word_read_back_by_local_decoder_is_dropped(self):
         self.release.set()

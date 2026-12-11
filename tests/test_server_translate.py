@@ -14,6 +14,7 @@ from unittest.mock import patch
 import numpy as np
 
 import cloud_polish
+import languages
 import translation
 import text_processing
 import whisper_server as module
@@ -47,6 +48,28 @@ class TranslateSettingTests(unittest.TestCase):
         self.assertEqual(self.setting("translate = EN \n"), "en")
 
 
+class SpeakSettingTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.config = Path(self.temp.name) / "config"
+        patcher = patch.object(text_processing, "CONFIG_PATH", str(self.config))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_speak_is_read_from_the_config_file_and_defaults_to_zh_tw(self):
+        self.assertEqual(text_processing.speak_setting().whisper, "zh")
+        for text in ("speak=zh-TW\n", "speak = ZH-tw \n", "speak=xx\n", "speak=\n", "asr=local\n"):
+            self.config.write_text(text, encoding="utf-8")
+            self.assertEqual(text_processing.speak_setting().id, "zh-TW", text)
+
+    def test_a_known_id_from_the_table_selects_that_entry(self):
+        fake = languages.Spoken("xx-YY", "Fake", "xx")
+        with patch.object(languages, "SPOKEN", languages.SPOKEN + (fake,)):
+            self.config.write_text("speak=xx-yy\n", encoding="utf-8")
+            self.assertEqual(text_processing.speak_setting().whisper, "xx")
+
+
 class TranslateEndpointTests(SettingsServerBase):
     def test_valid_values_are_written_and_setting_follows(self):
         for value, expected in (("en", "en"), ("ja", "ja"), ("ko", "ko"), ("off", None)):
@@ -68,6 +91,39 @@ class TranslateEndpointTests(SettingsServerBase):
 
     def test_request_with_an_origin_header_is_refused_and_nothing_is_written(self):
         status, _ = self.request('/translate', {'translate': 'en'}, origin='https://evil.example')
+        self.assertEqual(status, 403)
+        self.assertFalse(self.config_path.exists())
+
+
+class SpeakEndpointTests(SettingsServerBase):
+    def test_health_reports_current_speak_language_and_the_menu_list(self):
+        status, data = self.request('/health')
+        self.assertEqual(data['speak'], 'zh-TW')
+        self.assertEqual(data['speak_languages'], [
+            {'id': 'zh-TW', 'label': '繁體中文'}, {'id': 'en', 'label': 'English'}])
+        self.request('/speak', {'speak': 'en'})
+        self.assertEqual(self.request('/health')[1]['speak'], 'en')
+
+    def test_valid_values_are_written_and_setting_follows(self):
+        for value in ('en', 'zh-TW'):
+            status, data = self.request('/speak', {'speak': value})
+            self.assertEqual((status, data), (200, {'success': True, 'speak': value}))
+            self.assertEqual(text_processing.speak_setting().id, value)
+        self.assertIn("speak=zh-TW", self.config_path.read_text(encoding="utf-8"))
+
+    def test_other_values_get_400_and_leave_the_file_untouched(self):
+        self.config_path.parent.mkdir(parents=True)
+        self.config_path.write_text("speak=en\n", encoding="utf-8")
+        for value in (None, "fr", 5, "EN", "", ["en"]):
+            status, data = self.request('/speak', {'speak': value})
+            self.assertEqual(status, 400, repr(value))
+            self.assertFalse(data['success'])
+        status, _ = self.request('/speak', {})
+        self.assertEqual(status, 400)
+        self.assertEqual(self.config_path.read_text(encoding="utf-8"), "speak=en\n")
+
+    def test_request_with_an_origin_header_is_refused_and_nothing_is_written(self):
+        status, _ = self.request('/speak', {'speak': 'en'}, origin='https://evil.example')
         self.assertEqual(status, 403)
         self.assertFalse(self.config_path.exists())
 

@@ -6,6 +6,8 @@ failure was a rejection. The flag is per thread, so concurrent utterances do not
 """
 import threading
 
+from ui_text import tr
+
 _state = threading.local()
 
 
@@ -24,7 +26,7 @@ def take():
     return rejected
 
 
-_FALLBACKS = {"asr": "本機辨識", "polish": "規則整理"}
+_FALLBACKS = {"asr": tr("本機辨識"), "polish": tr("規則整理")}
 
 
 class KeyRejectionNotices:
@@ -55,7 +57,7 @@ def display_name(vendor):
 
 def message(vendor, stage):
     """User-facing text; stage is "asr" or "polish"."""
-    return "%s 金鑰失效，已改用%s。請到「服務與金鑰…」更換。" % (
+    return tr("%s 金鑰失效，已改用%s。請到「服務與金鑰…」更換。") % (
         display_name(vendor), _FALLBACKS[stage])
 
 

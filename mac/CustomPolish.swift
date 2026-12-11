@@ -7,7 +7,7 @@ enum CustomPolish {
 
     /// Grey text beside the radio: 「· <model>」 when configured, else 「尚未設定」.
     static func sideText(configured: Bool, model: String) -> String {
-        guard configured else { return "尚未設定" }
+        guard configured else { return NSLocalizedString("尚未設定", comment: "") }
         return model.isEmpty ? "" : "· " + model
     }
 
@@ -34,28 +34,28 @@ enum CustomPolish {
     }
 
     static func keyPlaceholder(hasKey: Bool, cleared: Bool) -> String {
-        hasKey && !cleared ? "已存金鑰" : ""
+        hasKey && !cleared ? NSLocalizedString("已存金鑰", comment: "") : ""
     }
 
     static func resultText(ok: Bool, message: String) -> String {
-        (ok ? "✓ 可以使用：" : "✗ ") + message
+        (ok ? NSLocalizedString("✓ 可以使用：", comment: "") : "✗ ") + message
     }
 
     /// Label for a polish engine name from the server ("custom:<model>", "ollama:<model>", "lmstudio:<model>",
     /// or the bare vendor id when no model is set); nil for others.
     static func engineLabel(_ engine: String) -> String? {
-        for (id, label) in [("custom", "自訂"), ("ollama", "Ollama"), ("lmstudio", "LM Studio")] {
+        for (id, label) in [("custom", NSLocalizedString("自訂", comment: "")), ("ollama", "Ollama"), ("lmstudio", "LM Studio")] {
             if engine == id { return label }
-            if engine.hasPrefix(id + ":") { return label + "：" + engine.dropFirst(id.count + 1) }
+            if engine.hasPrefix(id + ":") { return label + NSLocalizedString("：", comment: "") + engine.dropFirst(id.count + 1) }
         }
         return nil
     }
 
-    static let urlNote = "https://；本機服務可用 http://localhost"
-    static let privacyNote = "自訂服務的隱私條款與效果，請自行確認。"
-    static let testingText = "測試中…"
+    static let urlNote = NSLocalizedString("https://；本機服務可用 http://localhost", comment: "")
+    static let privacyNote = NSLocalizedString("自訂服務的隱私條款與效果，請自行確認。", comment: "")
+    static let testingText = NSLocalizedString("測試中…", comment: "")
 
-    static let unreachable = "辨識引擎未回應，請稍後再試。"
+    static let unreachable = NSLocalizedString("辨識引擎未回應，請稍後再試。", comment: "")
 
     /// Saved settings from GET /custom_polish. Never holds the key, only whether one is stored.
     struct State: Equatable {

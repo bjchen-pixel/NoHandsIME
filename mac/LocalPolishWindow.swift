@@ -15,8 +15,8 @@ final class LocalPolishWindowController: NSWindowController, NSWindowDelegate {
     private let popup = NSPopUpButton(frame: .zero, pullsDown: false)
     private let redetect = NSButton(title: LocalPolish.redetectButton, target: nil, action: nil)
     private let resultLabel = NSTextField(wrappingLabelWithString: "")
-    private let testButton = NSButton(title: "測試", target: nil, action: nil)
-    private let saveButton = NSButton(title: "儲存", target: nil, action: nil)
+    private let testButton = NSButton(title: NSLocalizedString("測試", comment: ""), target: nil, action: nil)
+    private let saveButton = NSButton(title: NSLocalizedString("儲存", comment: ""), target: nil, action: nil)
     private var modelIDs: [String] = []
     private var saved: String
     private var detectionGeneration = 0
@@ -46,7 +46,7 @@ final class LocalPolishWindowController: NSWindowController, NSWindowDelegate {
         testButton.target = self; testButton.action = #selector(testClicked)
         saveButton.target = self; saveButton.action = #selector(saveClicked)
         saveButton.keyEquivalent = "\r"
-        let cancel = NSButton(title: "取消", target: self, action: #selector(cancelClicked))
+        let cancel = NSButton(title: NSLocalizedString("取消", comment: ""), target: self, action: #selector(cancelClicked))
         cancel.keyEquivalent = "\u{1b}"
 
         let modelRow = NSStackView(views: [popup, redetect])
@@ -56,7 +56,7 @@ final class LocalPolishWindowController: NSWindowController, NSWindowDelegate {
         buttons.orientation = .horizontal
         buttons.spacing = 8
         let root = NSStackView(views: [
-            statusLabel, caption("模型"), modelRow, resultLabel,
+            statusLabel, caption(NSLocalizedString("模型", comment: "")), modelRow, resultLabel,
             caption(LocalPolish.privacyNote, dim: true), buttons])
         root.orientation = .vertical
         root.alignment = .leading
@@ -138,7 +138,7 @@ final class LocalPolishWindowController: NSWindowController, NSWindowDelegate {
         onTest?(model) { [weak self] ok, message in
             guard let self = self else { return }
             self.testing = false
-            self.testButton.title = "測試"
+            self.testButton.title = NSLocalizedString("測試", comment: "")
             self.updateButtons()
             self.resultLabel.stringValue = CustomPolish.resultText(ok: ok, message: message)
             self.resultLabel.textColor = ok ? .systemGreen : .systemRed

@@ -11,7 +11,7 @@ enum LocalPolish {
 
     /// Grey text beside the radio: 「· <model>」 once a model is chosen, else 「尚未選模型」.
     static func sideText(configured: Bool, model: String) -> String {
-        guard configured else { return "尚未選模型" }
+        guard configured else { return NSLocalizedString("尚未選模型", comment: "") }
         return model.isEmpty ? "" : "· " + model
     }
 
@@ -45,18 +45,18 @@ enum LocalPolish {
         }
     }
 
-    private static let labels = ["ollama": "Ollama（本機）", "lmstudio": "LM Studio（本機）"]
+    private static let labels = ["ollama": NSLocalizedString("Ollama（本機）", comment: ""), "lmstudio": NSLocalizedString("LM Studio（本機）", comment: "")]
     private static let noModels = [
-        "ollama": "Ollama 已開啟，但沒有可用的聊天模型。請先用 ollama pull 下載模型。",
-        "lmstudio": "LM Studio 已開啟，但沒有可用的聊天模型。請先在 LM Studio 下載模型。"]
+        "ollama": NSLocalizedString("Ollama 已開啟，但沒有可用的聊天模型。請先用 ollama pull 下載模型。", comment: ""),
+        "lmstudio": NSLocalizedString("LM Studio 已開啟，但沒有可用的聊天模型。請先在 LM Studio 下載模型。", comment: "")]
     private static let notRunning = [
-        "ollama": "偵測不到 Ollama（localhost:11434），請先開啟 Ollama。",
-        "lmstudio": "偵測不到 LM Studio（localhost:1234），請先開啟 LM Studio 並啟動本機伺服器。"]
+        "ollama": NSLocalizedString("偵測不到 Ollama（localhost:11434），請先開啟 Ollama。", comment: ""),
+        "lmstudio": NSLocalizedString("偵測不到 LM Studio（localhost:1234），請先開啟 LM Studio 並啟動本機伺服器。", comment: "")]
 
-    static let detectingText = "偵測中…"
-    static let pickButton = "選模型…"
-    static let redetectButton = "重新偵測"
-    static let privacyNote = "模型在這台電腦上執行，文字不會送到雲端。"
+    static let detectingText = NSLocalizedString("偵測中…", comment: "")
+    static let pickButton = NSLocalizedString("選模型…", comment: "")
+    static let redetectButton = NSLocalizedString("重新偵測", comment: "")
+    static let privacyNote = NSLocalizedString("模型在這台電腦上執行，文字不會送到雲端。", comment: "")
 
     static func pageTitle(vendor: String) -> String { "WhisperTyper · " + (labels[vendor] ?? vendor) }
 
@@ -64,7 +64,7 @@ enum LocalPolish {
     static func statusText(vendor: String, detection: Detection?) -> String {
         guard let detection = detection else { return detectingText }
         if !detection.running { return notRunning[vendor] ?? "" }
-        return detection.models.isEmpty ? (noModels[vendor] ?? "") : "找到 \(detection.models.count) 個模型"
+        return detection.models.isEmpty ? (noModels[vendor] ?? "") : String(format: NSLocalizedString("找到 %d 個模型", comment: ""), detection.models.count)
     }
 
     /// Dropdown: the saved model is preselected; one that was not detected is appended as
@@ -74,7 +74,7 @@ enum LocalPolish {
         var items = models.map { (id: $0, label: $0) }
         if let index = models.firstIndex(of: saved) { return (items, index) }
         if !saved.isEmpty {
-            items.append((id: saved, label: saved + "（未偵測到）"))
+            items.append((id: saved, label: saved + NSLocalizedString("（未偵測到）", comment: "")))
             return (items, items.count - 1)
         }
         return (items, 0)

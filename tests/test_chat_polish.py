@@ -4,11 +4,13 @@ import unittest
 import urllib.error
 
 import cloud_polish
+import languages
 import key_rejection
 import text_processing
 import translation
 
 from test_openai_chat import Recorder
+from vocabulary import Vocabulary
 
 ENTRY = {"id": "fake", "label": "Fake", "base_url": "https://fake.test/v1",
          "polish_model": "fake-1", "polish_extra": {"top_k": 3}, "needs_key": True}
@@ -111,3 +113,40 @@ class TranslatingChatPolishTests(unittest.TestCase):
         self.assertEqual(polish(opener=rec), "今天開會。")
         self.assertEqual(json.loads(rec.request.data.decode())["messages"][0]["content"],
                          cloud_polish.build_system_prompt(None))
+
+
+class SpokenChatPolishTests(unittest.TestCase):
+    EN = languages.parse("en")
+    SAID = "um I have a meeting at three no wait four"
+
+    def english(self, opener, text=None, vocab=None):
+        return cloud_polish.chat_polish(text or self.SAID, "k", ENTRY, vocab=vocab, opener=opener, spoken=self.EN)
+
+    def test_english_request_carries_the_english_system_prompt_with_vocabulary(self):
+        rec = Recorder("I have a meeting at four.")
+        vocab = Vocabulary(["Groq"], [], [], [])
+        self.assertEqual(self.english(rec, vocab=vocab), "I have a meeting at four.")
+        sent = json.loads(rec.request.data.decode())["messages"][0]["content"]
+        self.assertEqual(sent, cloud_polish.build_system_prompt(vocab, self.EN))
+        self.assertIn("Vocabulary (correct spelling): Groq", sent)
+
+    def test_without_spoken_the_chinese_prompt_is_still_sent(self):
+        rec = Recorder("今天開會。")
+        polish(opener=rec)
+        self.assertEqual(json.loads(rec.request.data.decode())["messages"][0]["content"],
+                         cloud_polish.build_system_prompt(None))
+
+    def test_reply_translated_into_chinese_is_rejected_when_the_input_had_no_chinese(self):
+        lines = []
+        result = cloud_polish.chat_polish(self.SAID, "k", ENTRY, opener=Recorder("我三點開會，不對，四點。"),
+                                          spoken=self.EN, log=lines.append)
+        self.assertIsNone(result)
+        self.assertEqual(lines, ["fake polish rejected by safety check"])
+
+    def test_chinese_in_the_reply_is_fine_when_the_input_had_chinese_too(self):
+        said = "send it to 王小明 at four"
+        self.assertEqual(self.english(Recorder("Send it to 王小明 at four."), text=said), "Send it to 王小明 at four.")
+
+    def test_length_checks_still_apply_in_english(self):
+        self.assertIsNone(self.english(Recorder("word " * 60)))
+        self.assertIsNone(self.english(Recorder(" ")))

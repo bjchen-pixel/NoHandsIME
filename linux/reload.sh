@@ -11,6 +11,11 @@ exec >>"$log_file" 2>&1
 
 echo "=== $(date '+%F %T') reload"
 
+# UI language: same rule as the tray (linux_text.detect_lang); Chinese when it cannot be read.
+ui_lang="$(python3 -I -c 'import sys; sys.path[:0] = sys.argv[1:]; import linux_text; print(linux_text.detect_lang())' \
+  "$target_dir" 2>/dev/null || echo zh)"
+say() { if [ "$ui_lang" = zh ]; then printf '%s\n' "$1"; else printf '%s\n' "$2"; fi; }
+
 notify_fail() {
   notify-send -a "WhisperTyper" -u critical "WhisperTyper" "$1" >/dev/null 2>&1 || true
 }
@@ -22,7 +27,8 @@ fi
 
 if [ -z "$repo_dir" ] || [ ! -f "$repo_dir/linux/install-ui.sh" ]; then
   echo "reload FAILED: repository not found ($repo_dir)"
-  notify_fail "找不到專案原始碼目錄，無法載入新程式。詳見 ~/.local/share/voicetyper/reload.log"
+  notify_fail "$(say "找不到專案原始碼目錄，無法載入新程式。詳見 ~/.local/share/voicetyper/reload.log" \
+    "Source folder not found, so the new code was not loaded. Details: ~/.local/share/voicetyper/reload.log")"
   exit 1
 fi
 
@@ -35,6 +41,7 @@ fi
 if ! "$python_bin" -m py_compile \
     "$repo_dir/linux/voicetyper.py" \
     "$repo_dir/linux/voicetyper-tray.py" \
+    "$repo_dir/linux/linux_text.py" \
     "$repo_dir/linux/ibus_commit.py" \
     "$repo_dir/linux/ibus_backend.py" \
     "$repo_dir/text_processing.py" \
@@ -47,9 +54,12 @@ if ! "$python_bin" -m py_compile \
     "$repo_dir/speech_gate.py" \
     "$repo_dir/providers.py" \
     "$repo_dir/translation.py" \
+    "$repo_dir/languages.py" \
+    "$repo_dir/ui_text.py" \
     "$repo_dir/pipeline.py"; then
   echo "reload FAILED: Python syntax check failed; keeping existing installation running"
-  notify_fail "新程式碼語法檢查失敗，已維持舊版繼續運作。詳見 ~/.local/share/voicetyper/reload.log"
+  notify_fail "$(say "新程式碼語法檢查失敗，已維持舊版繼續運作。詳見 ~/.local/share/voicetyper/reload.log" \
+    "The new code failed its syntax check; the current version keeps running. Details: ~/.local/share/voicetyper/reload.log")"
   exit 1
 fi
 
@@ -68,5 +78,6 @@ if [ -n "$latest_backup" ] && [ "$latest_backup" != "$prev_backup" ] && [ -d "$l
   cp -p "$latest_backup"/* "$target_dir/" 2>/dev/null || true
 fi
 systemctl --user start voicetyper.service voicetyper-tray.service >/dev/null 2>&1 || true
-notify_fail "重啟並載入程式失敗，已維持舊版繼續運作。詳見 ~/.local/share/voicetyper/reload.log"
+notify_fail "$(say "重啟並載入程式失敗，已維持舊版繼續運作。詳見 ~/.local/share/voicetyper/reload.log" \
+  "Restart and reload failed; the current version keeps running. Details: ~/.local/share/voicetyper/reload.log")"
 exit 1

@@ -10,6 +10,7 @@ import urllib.error
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import cloud_asr
+import languages
 
 
 class ReadKeyTests(unittest.TestCase):
@@ -42,8 +43,31 @@ class BuildPromptTests(unittest.TestCase):
         self.assertEqual(cloud_asr.build_prompt(["", "  "]), "")
 
 
+class BuildPromptSpokenTests(unittest.TestCase):
+    EN = languages.parse("en")
+
+    def test_english_prompt_uses_english_label_and_separators(self):
+        self.assertEqual(self.EN.id, "en")
+        self.assertEqual(cloud_asr.build_prompt(["Claude", "Groq"], self.EN), "Vocabulary: Claude, Groq.")
+
+    def test_english_prompt_still_drops_duplicates_and_blanks(self):
+        self.assertEqual(cloud_asr.build_prompt(["A", "", "B", "A"], self.EN), "Vocabulary: A, B.")
+        self.assertEqual(cloud_asr.build_prompt([], self.EN), "")
+
+    def test_traditional_chinese_prompt_is_unchanged_with_or_without_the_entry(self):
+        zh = languages.parse("zh-TW")
+        self.assertEqual(cloud_asr.build_prompt(["Claude", "視窗"], zh), "常用詞：Claude、視窗。")
+        self.assertEqual(cloud_asr.build_prompt(["Claude", "視窗"], None), "常用詞：Claude、視窗。")
+
+
 class DropPromptEchoTests(unittest.TestCase):
     PROMPT = "常用詞：ChatGPT、Claude Code、視窗。"
+
+    def test_english_prompt_read_back_is_dropped_but_real_speech_is_kept(self):
+        prompt = cloud_asr.build_prompt(["ChatGPT", "Claude Code"], languages.parse("en"))
+        self.assertEqual(cloud_asr.drop_prompt_echo("Vocabulary: ChatGPT, Claude Code.", prompt), "")
+        self.assertEqual(cloud_asr.drop_prompt_echo("Claude Code", prompt), "")
+        self.assertEqual(cloud_asr.drop_prompt_echo("Open Claude Code please", prompt), "Open Claude Code please")
 
     def test_text_inside_prompt_is_dropped(self):
         self.assertEqual(cloud_asr.drop_prompt_echo("Claude Code、視窗", self.PROMPT), "")

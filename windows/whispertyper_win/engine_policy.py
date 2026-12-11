@@ -1,6 +1,8 @@
 """Engine selection policy (pure logic; GPU count, env and factory injected)."""
 from collections import namedtuple
 
+from .text_en import tr
+
 Candidate = namedtuple('Candidate', 'model device compute_type')
 
 
@@ -46,5 +48,5 @@ def load_first(cands, factory, warmup):
 
 
 def describe(candidate):
-    where = '顯示卡' if candidate.device == 'cuda' else 'CPU'
+    where = tr('顯示卡') if candidate.device == 'cuda' else 'CPU'
     return '%s · %s' % (candidate.model, where)

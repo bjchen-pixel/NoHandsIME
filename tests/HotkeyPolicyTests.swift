@@ -37,6 +37,10 @@ struct HotkeyPolicyTests {
         let encoded=try JSONEncoder().encode(combination)
         let decoded = try JSONDecoder().decode(KeyBinding.self,from:encoded)
         precondition(decoded == combination)
+        precondition(KeyBinding(keyCode:61,modifiers:0,keyLabel:"右 Option") == KeyBinding(keyCode:61,modifiers:0,keyLabel:"Right Option"), "A label saved under another UI language is still the same shortcut")
+        precondition(KeyBinding.presets.contains(KeyBinding(keyCode:61,modifiers:0,keyLabel:"Right Option")) && KeyBinding.presets.contains(KeyBinding(keyCode:61,modifiers:0,keyLabel:"右 Option")))
+        precondition(KeyBinding(keyCode:61,modifiers:0,keyLabel:"x") != KeyBinding(keyCode:58,modifiers:0,keyLabel:"x"))
+        precondition(KeyBinding(keyCode:49,modifiers:0xC0000,keyLabel:"Space") != KeyBinding(keyCode:49,modifiers:0x80000,keyLabel:"Space"))
         print("✓ Toggle, hold, duplicate/repeat, busy/reset, left/right modifiers, chord matching and settings round-trip passed")
     }
 }

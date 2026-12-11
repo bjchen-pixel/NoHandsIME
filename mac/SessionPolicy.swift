@@ -87,8 +87,8 @@ enum DeliveryRoute: Equatable {
 }
 
 enum InputTargetPolicy {
-    static let secureReason = "目前輸入框是安全輸入欄位"
-    static let readonlyReason = "目前輸入框是唯讀欄位"
+    static let secureReason = NSLocalizedString("目前輸入框是安全輸入欄位", comment: "")
+    static let readonlyReason = NSLocalizedString("目前輸入框是唯讀欄位", comment: "")
     static let textRoles: Set<String> = ["AXTextField", "AXTextArea", "AXComboBox"]
     static let webShellRoles: Set<String> = ["AXWebArea"]
     static func isWebShell(_ role: String?) -> Bool { webShellRoles.contains(role ?? "") }
@@ -97,13 +97,13 @@ enum InputTargetPolicy {
     static func blockReason(role: String?, subrole: String?, supportsTextSelection: Bool, valueSettable: Bool? = nil) -> String? {
         if subrole == "AXSecureTextField" || role == "AXSecureTextField" { return secureReason }
         if role == "AXStaticText" { return readonlyReason }
-        if isWebShell(role) { return "目前焦點不是可確認的文字輸入框" }
+        if isWebShell(role) { return NSLocalizedString("目前焦點不是可確認的文字輸入框", comment: "") }
         if textRoles.contains(role ?? "") {
             if valueSettable == false { return readonlyReason }
             return nil
         }
         if supportsTextSelection { return nil }
-        return "目前焦點不是可確認的文字輸入框"
+        return NSLocalizedString("目前焦點不是可確認的文字輸入框", comment: "")
     }
 }
 

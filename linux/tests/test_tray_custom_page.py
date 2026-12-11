@@ -8,6 +8,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+import zh_ui  # noqa: F401
 from test_tray_refresh import tray
 
 import providers  # noqa: E402  (the tray module puts the repo root on sys.path)

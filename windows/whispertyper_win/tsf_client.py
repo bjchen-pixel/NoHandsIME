@@ -3,6 +3,8 @@ import re
 import time
 from collections import namedtuple
 
+from .text_en import tr
+
 Outcome = namedtuple("Outcome", "action reason detail")
 
 _KNOWN = ("inserted", "password", "no_focus", "not_active", "timeout", "error")
@@ -95,16 +97,16 @@ def deliver(text, *, foreground=None, list_pipes=None, open_pipe=None, sleep=tim
     if not text:
         return Outcome("done", "", "empty text")
     if len(text.encode("utf-16-le")) // 2 > MAX_UNITS:
-        return Outcome("window", "文字太長，請手動貼上", "too long: %d chars" % len(text))
+        return Outcome("window", tr("文字太長，請手動貼上"), "too long: %d chars" % len(text))
     pid, tid = foreground() or (0, 0)
     if not pid:
-        return Outcome("window", "目前沒有可輸入的位置", "no foreground window")
+        return Outcome("window", tr("目前沒有可輸入的位置"), "no foreground window")
     prefix = "WhisperTyperTip-%d-" % pid
     mine = "%s%d" % (prefix, tid)
     names = sorted((n for n in list_pipes() if n.startswith(prefix)),
                    key=lambda n: (n != mine, n))
     if not names:
-        return Outcome("window", "這個程式沒有載入 WhisperTyper 輸入法", "no pipes for pid %d" % pid)
+        return Outcome("window", tr("這個程式沒有載入 WhisperTyper 輸入法"), "no pipes for pid %d" % pid)
     data = text.encode("utf-16-le")
     results = []
     trail = []
@@ -115,12 +117,12 @@ def deliver(text, *, foreground=None, list_pipes=None, open_pipe=None, sleep=tim
         if note == "inserted":
             return Outcome("done", "", trail[-1])
         if note == "password":
-            return Outcome("window", "密碼或私密欄位不自動輸入", trail[-1])
+            return Outcome("window", tr("密碼或私密欄位不自動輸入"), trail[-1])
         if note in ("timeout", "noreply"):
-            return Outcome("window", "輸入法沒有回應", trail[-1])
+            return Outcome("window", tr("輸入法沒有回應"), trail[-1])
     detail = " ".join(trail)
     if all(r in _NO_PLACE for r in results):
-        return Outcome("window", "目前沒有可輸入的位置", detail)
+        return Outcome("window", tr("目前沒有可輸入的位置"), detail)
     if "denied" in results:
-        return Outcome("window", "以系統管理員身分執行的程式無法自動輸入", detail)
-    return Outcome("window", "系統輸入法送字失敗", detail)
+        return Outcome("window", tr("以系統管理員身分執行的程式無法自動輸入"), detail)
+    return Outcome("window", tr("系統輸入法送字失敗"), detail)

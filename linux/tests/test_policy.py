@@ -156,7 +156,9 @@ class PolicyTests(unittest.TestCase):
             self.assertEqual(vt.process_text("嗯，測試", "ai", str.strip), ("測試", "逾時"))
 
     def test_settings_and_status_protocol(self):
-        with tempfile.TemporaryDirectory() as folder, patch.object(vt, "CONF", folder + "/config"):
+        with tempfile.TemporaryDirectory() as folder, patch.object(vt, "CONF", folder + "/config"), \
+                patch.object(vt, "GROQ_KEYFILE", folder + "/groq.key"), \
+                patch.object(vt, "KEYFILE", folder + "/deepseek.key"):
             daemon = vt.Daemon.__new__(vt.Daemon)
             daemon.state = "idle"
             daemon.lock = threading.Lock()

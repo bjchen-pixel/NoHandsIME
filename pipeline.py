@@ -4,10 +4,12 @@ from collections import namedtuple
 import cloud_asr
 import cloud_polish
 import key_rejection
+import languages
 import providers
 import text_processing
 import translation
 import vocabulary
+from ui_text import tr
 
 # key_rejected: provider ids whose key was refused (HTTP 401/403) during this call.
 # Unreachable / timeout / 5xx never count.
@@ -15,6 +17,12 @@ Result = namedtuple("Result", "text warning polish_engine key_rejected", default
 TranscribeResult = namedtuple(
     "TranscribeResult", "text engine fallback corrections_applied raw key_rejected",
     defaults=((),))
+
+
+def other_spoken(spoken):
+    """The spoken-language entry when it is not the default one (zh-TW), else None. Polishers are only
+    handed an entry in that case, so zh-TW calls stay exactly as they were."""
+    return spoken if spoken is not None and spoken.id != languages.DEFAULT else None
 
 
 def _attach_rejected(error, rejected):
@@ -45,19 +53,20 @@ class GroqPolisher:
         self._key_provider = key_provider
         self._log = log
 
-    def polish(self, text, vocab, translate=None):
+    def polish(self, text, vocab, translate=None, spoken=None):
         self.key_rejected = False
         key = self._key_provider()
         if not key:
-            self.warning = "找不到 Groq 金鑰，已改用規則整理。"
+            self.warning = tr("找不到 Groq 金鑰，已改用規則整理。")
             return None
         key_rejection.clear()
         result = cloud_polish.groq_polish(text, key, vocab=vocab, log=self._log,
-                                          **({"translate": translate} if translate else {}))
+                                          **({"translate": translate} if translate else {}),
+                                          **({"spoken": other_spoken(spoken)} if other_spoken(spoken) else {}))
         self.key_rejected = key_rejection.take()
         if result is None:
-            self.warning = ("Groq 金鑰失效，已改用規則整理。" if self.key_rejected
-                            else "Groq 潤飾未回應，已改用規則整理。")
+            self.warning = (tr("Groq 金鑰失效，已改用規則整理。") if self.key_rejected
+                            else tr("Groq 潤飾未回應，已改用規則整理。"))
             return None
         self.warning = None
         return result
@@ -89,27 +98,28 @@ class OpenAIChatPolisher:
         model = self._settings()[1]
         return "%s:%s" % (self.vendor, model) if model else self.vendor
 
-    def polish(self, text, vocab, translate=None):
+    def polish(self, text, vocab, translate=None, spoken=None):
         self.key_rejected = False
         entry = self._entry
         if self._settings is not None:
             base_url, model = self._settings()
             if not base_url or not model:
-                self.warning = ("%s 還沒選模型，已改用規則整理。" % self._label if self._entry.get("local_detect")
-                                else "自訂服務還沒設定網址或模型，已改用規則整理。")
+                self.warning = (tr("%s 還沒選模型，已改用規則整理。") % self._label if self._entry.get("local_detect")
+                                else tr("自訂服務還沒設定網址或模型，已改用規則整理。"))
                 return None
             entry = {**entry, "base_url": base_url, "polish_model": model}
         key = self._key_provider()
         if not key and entry.get("needs_key", True):
-            self.warning = "找不到 %s 金鑰，已改用規則整理。" % self._label
+            self.warning = tr("找不到 %s 金鑰，已改用規則整理。") % self._label
             return None
         key_rejection.clear()
         result = cloud_polish.chat_polish(text, key, entry, vocab=vocab,
-                                          opener=self._opener, log=self._log, translate=translate)
+                                          opener=self._opener, log=self._log, translate=translate,
+                                          spoken=other_spoken(spoken))
         self.key_rejected = key_rejection.take()
         if result is None:
-            self.warning = ("%s 金鑰失效，已改用規則整理。" if self.key_rejected
-                            else "%s 潤飾未回應，已改用規則整理。") % self._label
+            self.warning = (tr("%s 金鑰失效，已改用規則整理。") if self.key_rejected
+                            else tr("%s 潤飾未回應，已改用規則整理。")) % self._label
             return None
         self.warning = None
         return result
@@ -126,10 +136,14 @@ class DeepSeekPolisher:
         self.key_rejected = False
         self._clean_fn = clean_fn
 
-    def polish(self, text, vocab, translate=None):
+    def polish(self, text, vocab, translate=None, spoken=None):
         if translate:
             self.key_rejected = False
-            self.warning = "DeepSeek 舊式整理不支援翻譯。"
+            self.warning = tr("DeepSeek 舊式整理不支援翻譯。")
+            return None
+        if other_spoken(spoken):
+            self.key_rejected = False
+            self.warning = tr("DeepSeek 舊式整理只支援繁體中文。")
             return None
         result, warning = self._clean_fn(text)
         self.warning = warning
@@ -141,19 +155,20 @@ DEFAULT_POLISH_VENDOR = "groq"
 
 
 def build_polishers(vendor, *, builders, key_for, log=None, opener=None, custom_settings=None,
-                    local_model=None, translate=None):
+                    local_model=None, translate=None, spoken=None):
     """Polisher list for the chosen vendor. `builders` maps vendor id -> zero-arg callable that
     returns the platform's own polisher (Groq, DeepSeek); any other table vendor speaking
     openai_chat gets a generic polisher whose key comes from key_for(vendor_id).
     The "custom" vendor takes its address from custom_settings() -> (base_url, model); without that hook
     it behaves as unset. A local vendor (Ollama, LM Studio) has its address in the table and takes only the
     chosen model from local_model(vendor_id) -> model or None (unset without the hook).
-    With `translate` set, deepseek skips its `builders` wrapper for the table's OpenAIChatPolisher. An unknown or non-polishing vendor falls back to the default (Groq)."""
+    With `translate` set, or a spoken language other than zh-TW, deepseek skips its `builders` wrapper for the table's OpenAIChatPolisher. An unknown or non-polishing vendor falls back to the default (Groq)."""
     if not providers.is_valid_polish(vendor):
         vendor = DEFAULT_POLISH_VENDOR
     entry = providers.provider(vendor)
     # Translating, the legacy DeepSeek wrapper (own prompt, no translation) gives way to the table entry.
-    if vendor in builders and not (translation.parse(translate) and vendor == "deepseek"):
+    legacy_deepseek_unfit = translation.parse(translate) or other_spoken(spoken)
+    if vendor in builders and not (legacy_deepseek_unfit and vendor == "deepseek"):
         return [builders[vendor]()]
     if entry["polish_api"] != "openai_chat":
         return [builders[DEFAULT_POLISH_VENDOR]()]
@@ -166,13 +181,16 @@ def build_polishers(vendor, *, builders, key_for, log=None, opener=None, custom_
 
 
 def process(text, mode, *, polishers, normalize, vocab=None,
-            clean=text_processing.clean_filler_words, disabled_warning=None, translate=None):
+            clean=text_processing.clean_filler_words, disabled_warning=None, translate=None, spoken=None):
     """`text` is already normalized by transcribe(); converting again would damage it
     (OpenCC is not idempotent). Only polisher output, which may be simplified, is normalized.
     `translate` (a code from translation.LANGUAGES) makes the polisher clean up and translate instead:
     the result gets the translation check and is never normalized (OpenCC would damage Japanese kanji);
-    any failure sends the rule-cleaned Chinese with translation.FAILED_WARNING."""
+    any failure sends the rule-cleaned Chinese with translation.FAILED_WARNING.
+    `spoken` (a languages.SPOKEN entry other than zh-TW) is handed to the polisher and to the safety check;
+    `normalize` and `clean` are the caller's, already chosen for that language."""
     translate = translation.parse(translate)
+    spoken = None if translate else other_spoken(spoken)  # a spoken language other than zh-TW (translate wins)
     if mode == "raw":
         return Result(text, None, "none")
     cleaned = clean(text)
@@ -187,6 +205,7 @@ def process(text, mode, *, polishers, normalize, vocab=None,
     for polisher in polishers:
         try:
             result = (polisher.polish(text, vocab, translate=translate) if translate
+                      else polisher.polish(text, vocab, spoken=spoken) if spoken
                       else polisher.polish(text, vocab))
         except Exception as error:
             _collect_rejected([polisher], rejected)
@@ -196,7 +215,7 @@ def process(text, mode, *, polishers, normalize, vocab=None,
             warning = polisher.warning
             continue
         problem = (translation.problem(text, result, translate) if translate
-                   else text_processing.deepseek_problem(text, result))
+                   else text_processing.deepseek_problem(text, result, spoken))
         if problem:
             warning = problem
             continue
@@ -227,11 +246,15 @@ class GroqTranscriber:
         return result
 
 
-def vocab_or_builtin(loaded):
-    """No vocabulary file: use the built-in words as the base (no groups/corrections)."""
+def vocab_or_builtin(loaded, spoken=None):
+    """No vocabulary file: use the built-in words as the base (no groups/corrections).
+    A spoken language that wants ASCII-only built-ins (English) drops the Chinese ones."""
     if loaded is not None:
         return loaded
-    return vocabulary.Vocabulary(list(cloud_asr.DEFAULT_VOCABULARY), [], [], [])
+    words = list(cloud_asr.DEFAULT_VOCABULARY)
+    if spoken is not None and spoken.builtin_ascii_only:
+        words = [word for word in words if word.isascii()]
+    return vocabulary.Vocabulary(words, [], [], [])
 
 
 def describe_segment_scores(raw):

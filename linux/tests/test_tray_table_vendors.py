@@ -1,6 +1,8 @@
 """Tray settings window and menu labels take polish vendors from the PROVIDERS table.
 The GTK widgets are not built here (no display); the decisions they make are pure functions."""
 import unittest
+
+import zh_ui  # noqa: F401  (fixes the UI language to Chinese for the wording pinned here)
 from unittest.mock import patch
 
 import providers

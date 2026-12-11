@@ -5,19 +5,23 @@ source_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 repo_dir="$(cd -- "$source_dir/.." && pwd)"
 target_dir="$HOME/.local/share/voicetyper"
 python_bin="$target_dir/venv/bin/python"
-test -x "$python_bin" || { echo '請先安裝 VoiceTyper 的 Python 環境與模型。' >&2; exit 1; }
+# UI language: same rule as the tray (linux_text.detect_lang); Chinese when it cannot be read.
+ui_lang="$(python3 -I -c 'import sys; sys.path[:0] = sys.argv[1:]; import linux_text; print(linux_text.detect_lang())' \
+  "$source_dir" "$repo_dir" 2>/dev/null || echo zh)"
+say() { if [ "$ui_lang" = zh ]; then printf '%s\n' "$1"; else printf '%s\n' "$2"; fi; }
+test -x "$python_bin" || { say '請先安裝 VoiceTyper 的 Python 環境與模型。' 'Install the VoiceTyper Python environment and model first.' >&2; exit 1; }
 export GI_TYPELIB_PATH="$target_dir/runtime/usr/lib/x86_64-linux-gnu/girepository-1.0${GI_TYPELIB_PATH:+:$GI_TYPELIB_PATH}"
 "$python_bin" -c 'import gi; gi.require_version("Gtk", "3.0"); gi.require_version("AyatanaAppIndicator3", "0.1")'
 backup_dir="$target_dir/.backups/ui-$(date +%Y%m%d-%H%M%S)"
 mkdir -p "$backup_dir" "$target_dir/icons" "$HOME/.config/systemd/user" "$HOME/.local/share/applications"
-for name in voicetyper.py voicetyper-tray.py ibus_commit.py ibus_backend.py reload.sh text_processing.py delivery_policy.py recording_archive.py cloud_asr.py vocabulary.py cloud_polish.py pipeline.py speech_gate.py key_rejection.py providers.py translation.py README.md; do
+for name in voicetyper.py voicetyper-tray.py linux_text.py ibus_commit.py ibus_backend.py reload.sh text_processing.py delivery_policy.py recording_archive.py cloud_asr.py vocabulary.py cloud_polish.py pipeline.py speech_gate.py key_rejection.py providers.py translation.py languages.py ui_text.py README.md; do
   if test -f "$target_dir/$name"; then cp -p "$target_dir/$name" "$backup_dir/$name"; fi
 done
 printf '%s\n' "$repo_dir" > "$target_dir/source_dir"
-cp "$source_dir/voicetyper.py" "$source_dir/voicetyper-tray.py" "$source_dir/ibus_commit.py" "$source_dir/ibus_backend.py" "$source_dir/reload.sh" "$target_dir/"
+cp "$source_dir/voicetyper.py" "$source_dir/voicetyper-tray.py" "$source_dir/linux_text.py" "$source_dir/ibus_commit.py" "$source_dir/ibus_backend.py" "$source_dir/reload.sh" "$target_dir/"
 chmod +x "$target_dir/reload.sh"
 cp "$source_dir/../text_processing.py" "$source_dir/README.md" "$target_dir/"
-cp "$source_dir/../delivery_policy.py" "$source_dir/../recording_archive.py" "$source_dir/../cloud_asr.py" "$source_dir/../vocabulary.py" "$source_dir/../cloud_polish.py" "$source_dir/../pipeline.py" "$source_dir/../speech_gate.py" "$source_dir/../key_rejection.py" "$source_dir/../providers.py" "$source_dir/../translation.py" "$target_dir/"
+cp "$source_dir/../delivery_policy.py" "$source_dir/../recording_archive.py" "$source_dir/../cloud_asr.py" "$source_dir/../vocabulary.py" "$source_dir/../cloud_polish.py" "$source_dir/../pipeline.py" "$source_dir/../speech_gate.py" "$source_dir/../key_rejection.py" "$source_dir/../providers.py" "$source_dir/../translation.py" "$source_dir/../languages.py" "$source_dir/../ui_text.py" "$target_dir/"
 cp "$source_dir"/icons/*.svg "$target_dir/icons/"
 cp "$source_dir/voicetyper-tray.service" "$HOME/.config/systemd/user/"
 # IBus 送字：服務停止時 ibus-daemon 會清空全域引擎，停止後補回使用者原本的引擎。
@@ -100,9 +104,11 @@ systemctl --user restart voicetyper-crashwatch.service
 
 if gdbus call --session --dest org.whispertyper.Focus --object-path /org/whispertyper/Focus \
      --method org.whispertyper.Focus.Get >/dev/null 2>&1; then
-  echo "安裝完成。"
+  say "安裝完成。" "Installed."
 else
-  echo "安裝完成。【請登出再登入一次】桌面擴充功能才會載入；登入前語音輸入只會跳出文字視窗、不會自動貼上。"
+  say "安裝完成。【請登出再登入一次】桌面擴充功能才會載入；登入前語音輸入只會跳出文字視窗、不會自動貼上。" \
+    "Installed. [Log out and back in once] so the desktop extension loads; until then dictation only opens a text window instead of typing."
 fi
-echo "VS Code、ChatGPT 若正在執行，請完全關閉後重開，新的輔助使用設定才會生效。"
-echo "檢查安裝狀態：bash $source_dir/doctor.sh"
+say "VS Code、ChatGPT 若正在執行，請完全關閉後重開，新的輔助使用設定才會生效。" \
+  "If VS Code or ChatGPT is running, quit it completely and reopen it so the new accessibility setting applies."
+say "檢查安裝狀態：bash $source_dir/doctor.sh" "Check the installation: bash $source_dir/doctor.sh"

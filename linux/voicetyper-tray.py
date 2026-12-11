@@ -14,10 +14,13 @@ gi.require_version("AyatanaAppIndicator3", "0.1")
 from gi.repository import Gtk, GLib, AyatanaAppIndicator3 as Indicator
 
 ROOT = Path(__file__).resolve().parent
+sys.path.append(str(ROOT))
 sys.path.append(str(ROOT.parent))  # repo checkout: shared modules live one level up
 import cloud_asr  # noqa: E402  (installed next to this file by install-ui.sh)
+import linux_text  # noqa: E402
 import providers  # noqa: E402
 import translation  # noqa: E402
+from linux_text import N_, t, t_state  # noqa: E402
 
 CONFIG_DIR = Path.home() / ".config/voicetyper"
 VOCAB_PATH = CONFIG_DIR / "vocabulary.txt"
@@ -35,8 +38,17 @@ VOCAB_TEMPLATE = """# 常用詞
 # 例：游錫堃（已是正確繁體、但簡轉繁會誤改的詞，一行一個，至少 2 個字）
 """
 SOCK = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "voicetyper.sock")
-LABELS = {"idle": "待命", "recording": "錄音中", "busy": "辨識中", "offline": "服務啟動中"}
-MODES = {"raw": "原文（只轉繁體）", "clean": "本機去贅詞", "ai": "AI 整理"}
+LABELS = {"idle": N_("待命"), "recording": N_("錄音中"), "busy": N_("辨識中"), "offline": N_("服務啟動中")}
+MODES = {"raw": N_("原文"), "clean": N_("本機去贅詞"), "ai": N_("AI 整理")}
+
+
+def state_label(state):
+    """The status word of a daemon state in the UI language (an unknown state shows as it is)."""
+    return t(LABELS[state]) if state in LABELS else state
+
+
+def mode_label(mode):
+    return t(MODES[mode])
 
 
 def request(command, timeout=1):
@@ -70,23 +82,27 @@ def resolve_repo_dir(installed_root=ROOT):
 def key_status_text(present, verified):
     """Spec §2: 尚未設定／尚未驗證／可以使用／被拒絕."""
     if not present:
-        return "尚未設定"
-    return {True: "可以使用 ✓", False: "被拒絕，請到後台重新產生"}.get(verified, "尚未驗證")
+        return t("尚未設定")
+    return {True: t("可以使用 ✓"), False: t("被拒絕，請到後台重新產生")}.get(verified, t("尚未驗證"))
 
 
 def _polish_label(vendor):
-    entry = next((o for o in providers.polish_options() if o["id"] == vendor), None)
+    entry = next((o for o in providers.polish_options(linux_text.lang()) if o["id"] == vendor), None)
     return entry["label"] if entry else "Groq Qwen"
 
 
 def polish_mode_label(vendor):
     """Menu text of the AI polish mode: names the vendor from the table (Groq Qwen if unknown)."""
-    return "AI 整理（%s）" % _polish_label(vendor)
+    return t("AI 整理（%s）") % _polish_label(vendor)
 
 
 def translate_menu_label(setting):
     """Menu text of the translate switch from status-json's "translate" (en/ja/ko/off)."""
-    return translation.menu_label(setting)
+    code = translation.parse(setting)
+    if code is None:
+        return t("翻譯輸出：%s") % t_state("關閉")
+    zh_name = next(name for c, name, _ in translation.LANGUAGES if c == code)
+    return t("翻譯輸出：%s") % (t("翻成%s") % linux_text.tr(zh_name, linux_text.lang()))
 
 
 def translate_badge(setting):
@@ -94,16 +110,54 @@ def translate_badge(setting):
     return translation.badge(setting)
 
 
+def speak_menu_label(setting, languages):
+    """Menu text of the spoken-language submenu: 「說話語言：English」; unknown ids show as they are."""
+    return t("說話語言：%s") % spoken_label(setting, languages)
+
+
+def spoken_label(setting, languages):
+    """Name of a spoken language: from the backend's table, else the id (zh-TW is always known)."""
+    setting = setting or "zh-TW"
+    label = next((lang.get("label") for lang in languages or () if lang.get("id") == setting), None)
+    if label is None and setting == "zh-TW":
+        label = t("繁體中文")
+    return label or setting
+
+
+def speak_badge(setting):
+    """EN style mark (id before '-', upper-cased) beside the tray text; empty for the default zh-TW."""
+    if not setting or setting == "zh-TW":
+        return ""
+    return setting.split("-")[0].upper()
+
+
+def indicator_badge(data):
+    """The mark beside the tray status: the spoken language when it is not zh-TW (translation does not
+    apply then), else the translate language."""
+    return speak_badge(data.get("speak")) or translate_badge(data.get("translate"))
+
+
+def translate_item_state(data):
+    """(menu text, sensitive) of 「翻譯輸出」: unusable when speaking another language, and outside AI mode
+    with AI polishing allowed (translation rides on it)."""
+    speak = data.get("speak") or "zh-TW"
+    if speak != "zh-TW":
+        return t("翻譯輸出（說%s時不適用）") % spoken_label(speak, data.get("speak_languages")), False
+    if data.get("mode") == "ai" and bool(data.get("deepseek")):
+        return translate_menu_label(data.get("translate") or "off"), True
+    return t("翻譯輸出（需選 AI 整理並允許 AI 潤飾）"), False
+
+
 def polish_toggle_label(vendor):
     """Menu text of the cloud-polish switch: the vendor's plain table label (Groq if unknown)."""
     entry = providers.provider(vendor)
-    return "允許 AI 潤飾（%s）" % (entry["label"] if entry else "Groq")
+    return t("允許 AI 潤飾（%s）") % (linux_text.tr(entry["label"], linux_text.lang()) if entry else "Groq")
 
 
 def polish_warning(option, keys):
     """Warning beside a polish choice: only for a vendor that needs a key and has none."""
     if option["needs_key"] and not keys.get(option["id"], {}).get("present", False):
-        return "⚠ 尚未設定金鑰"
+        return t("⚠ 尚未設定金鑰")
     return ""
 
 
@@ -143,11 +197,11 @@ def custom_test(base_url, model, typed_key, cleared, send=None):
         body["key"] = key
     try:
         reply = json.loads(send("custom-test " + json.dumps(body, ensure_ascii=False), CUSTOM_TEST_TIMEOUT))
-        return bool(reply["ok"]), str(reply.get("message", ""))
+        return bool(reply["ok"]), t(str(reply.get("message", "")))
     except OSError:
-        return False, "語音服務沒有回應，請稍後再試。"
+        return False, t("語音服務沒有回應，請稍後再試。")
     except (ValueError, KeyError, TypeError, AttributeError):
-        return False, "語音服務回應無法讀取。"
+        return False, t("語音服務回應無法讀取。")
 
 
 def custom_save(base_url, model, typed_key, cleared, send=None):
@@ -158,11 +212,11 @@ def custom_save(base_url, model, typed_key, cleared, send=None):
     action, key = providers.custom_key_action(typed_key, cleared)
     for checked, problem in (providers.validate_custom_url(base_url), providers.validate_custom_model(model)):
         if checked is None:
-            return False, problem
+            return False, t(problem)
     if action == "set":
         key, message = providers.validate_key("custom", key)
         if key is None:
-            return False, message
+            return False, t(message)
     path = vendor_key_path("custom")
     try:
         if action == "set":
@@ -173,16 +227,16 @@ def custom_save(base_url, model, typed_key, cleared, send=None):
             except FileNotFoundError:
                 pass
     except OSError:
-        return False, "金鑰儲存失敗，請再試一次" if action == "set" else "金鑰清除失敗，請手動刪除 " + path
+        return False, t("金鑰儲存失敗，請再試一次") if action == "set" else t("金鑰清除失敗，請手動刪除 %s") % path
     try:
         reply = json.loads(send("custom-set " + json.dumps({"base_url": base_url, "model": model}, ensure_ascii=False)))
         if not reply["ok"]:
-            return False, str(reply.get("message", ""))
+            return False, t(str(reply.get("message", "")))
         send("polish custom")
     except OSError:
-        return False, "語音服務沒有回應，請稍後再試。"
+        return False, t("語音服務沒有回應，請稍後再試。")
     except (ValueError, KeyError, TypeError, AttributeError):
-        return False, "語音服務回應無法讀取。"
+        return False, t("語音服務回應無法讀取。")
     return True, ""
 
 
@@ -207,11 +261,11 @@ def _local_reply(send, command, timeout):
     """(ok, message) of a local-set / local-test reply."""
     try:
         reply = json.loads(send(command, timeout))
-        return bool(reply["ok"]), str(reply.get("message", ""))
+        return bool(reply["ok"]), t(str(reply.get("message", "")))
     except OSError:
-        return False, "語音服務沒有回應，請稍後再試。"
+        return False, t("語音服務沒有回應，請稍後再試。")
     except (ValueError, KeyError, TypeError, AttributeError):
-        return False, "語音服務回應無法讀取。"
+        return False, t("語音服務回應無法讀取。")
 
 
 def local_test(vendor, model, send=None):
@@ -230,7 +284,7 @@ def local_save(vendor, model, send=None):
     try:
         send("polish " + vendor)
     except OSError:
-        return False, "語音服務沒有回應，請稍後再試。"
+        return False, t("語音服務沒有回應，請稍後再試。")
     return True, ""
 
 
@@ -238,7 +292,7 @@ class ProvidersWindow(Gtk.Window):
     """「服務與金鑰…」 (docs/v2/PROVIDERS-SPEC.md). Choices apply at once; keys go through ask_key."""
 
     def __init__(self, tray):
-        super().__init__(title="WhisperTyper · 服務與金鑰")
+        super().__init__(title="WhisperTyper · " + t("服務與金鑰"))
         self.tray = tray
         self.syncing = False
         self.custom_model = ""      # saved model name, fetched from the daemon (never the key)
@@ -270,41 +324,41 @@ class ProvidersWindow(Gtk.Window):
             box.pack_start(row, False, False, 0)
             return button, warn
 
-        header("語音辨識")
-        self.asr_groq, self.asr_warn = radio_row(None, "Groq（雲端，較準）")
-        self.asr_local, _ = radio_row(self.asr_groq, "本機（不送雲端）")
-        header("AI 整理用哪一家")
-        note("只在潤飾模式選「AI 整理」時使用；要不要用 AI 仍由選單的潤飾模式決定。")
-        self.polish_options = providers.polish_options()  # rows come from the provider table
+        header(t("語音辨識"))
+        self.asr_groq, self.asr_warn = radio_row(None, t("Groq（雲端，較準）"))
+        self.asr_local, _ = radio_row(self.asr_groq, t("本機（不送雲端）"))
+        header(t("AI 整理用哪一家"))
+        note(t("只在潤飾模式選「AI 整理」時使用；要不要用 AI 仍由選單的潤飾模式決定。"))
+        self.polish_options = providers.polish_options(linux_text.lang())  # rows come from the provider table
         self.polish_buttons, self.polish_warns, first = {}, {}, None
         for option in self.polish_options:
             button, warn = radio_row(first, option["label"])
             first = first or button
             self.polish_buttons[option["id"]], self.polish_warns[option["id"]] = button, warn
             if option["id"] == "custom":  # 「設定…」 next to the radio reopens the custom page
-                settings = Gtk.Button(label="設定…")
+                settings = Gtk.Button(label=t("設定…"))
                 settings.connect("clicked", lambda *_: self.open_custom_page())
                 warn.get_parent().pack_start(settings, False, False, 0)
             if option["id"] in providers.local_vendors():  # 「選模型…」 next to a local radio opens its page
-                pick = Gtk.Button(label=providers.LOCAL_PICK_BUTTON)
+                pick = Gtk.Button(label=t(providers.LOCAL_PICK_BUTTON))
                 pick.connect("clicked", lambda _b, vendor=option["id"]: self.open_local_page(vendor))
                 warn.get_parent().pack_start(pick, False, False, 0)
             button.connect("toggled", self.on_choice, "polish " + option["id"])
         for button, command in ((self.asr_groq, "asr groq"), (self.asr_local, "asr local")):
             button.connect("toggled", self.on_choice, command)
 
-        header("金鑰")
-        note("金鑰依廠商存放：Groq 一把同時給辨識與 AI 整理用。只存在這台電腦（~/.config/voicetyper/，權限 600），不會顯示或寫進紀錄。")
+        header(t("金鑰"))
+        note(t("金鑰依廠商存放：Groq 一把同時給辨識與 AI 整理用。只存在這台電腦（~/.config/voicetyper/，權限 600），不會顯示或寫進紀錄。"))
         self.key_rows = {}
-        self.key_options = providers.key_options()
+        self.key_options = providers.key_options(linux_text.lang())
         for option in self.key_options:
             vendor, name = option["id"], option["label"]
             row = Gtk.Box(spacing=10, margin_start=16)
             label = Gtk.Label(label=name, xalign=0)
             label.set_size_request(90, -1)
-            status = Gtk.Label(label="尚未設定", xalign=0)
+            status = Gtk.Label(label=t("尚未設定"), xalign=0)
             status.set_size_request(220, -1)
-            button = Gtk.Button(label="設定…")
+            button = Gtk.Button(label=t("設定…"))
             button.connect("clicked", lambda _b, v=vendor: self.tray.ask_key(v, parent=self))
             for widget, expand in ((label, False), (status, True), (button, False)):
                 row.pack_start(widget, expand, expand, 0)
@@ -314,7 +368,7 @@ class ProvidersWindow(Gtk.Window):
             env.set_no_show_all(True)
             self.key_rows[vendor] = (status, button, env)
 
-        close = Gtk.Button(label="關閉")
+        close = Gtk.Button(label=t("關閉"))
         close.connect("clicked", lambda *_: self.hide())
         bottom = Gtk.Box()
         bottom.pack_end(close, False, False, 0)
@@ -345,7 +399,7 @@ class ProvidersWindow(Gtk.Window):
 
     def open_local_page(self, vendor):
         """Local model page (Ollama, LM Studio): detection status, model dropdown, 重新偵測, 測試／取消／儲存."""
-        dialog = Gtk.Dialog(title=providers.local_page_title(vendor), transient_for=self, modal=True)
+        dialog = Gtk.Dialog(title=providers.local_page_title(vendor, linux_text.lang()), transient_for=self, modal=True)
         dialog.set_default_size(480, -1)
         content = dialog.get_content_area()
         content.set_border_width(16)
@@ -359,19 +413,19 @@ class ProvidersWindow(Gtk.Window):
             content.add(label)
             return label
 
-        status = caption(providers.LOCAL_DETECTING_TEXT)
-        caption("模型")
+        status = caption(t(providers.LOCAL_DETECTING_TEXT))
+        caption(t("模型"))
         row = Gtk.Box(spacing=8)
         combo = Gtk.ComboBoxText()
-        redetect = Gtk.Button(label=providers.LOCAL_REDETECT_BUTTON)
+        redetect = Gtk.Button(label=t(providers.LOCAL_REDETECT_BUTTON))
         row.pack_start(combo, True, True, 0)
         row.pack_start(redetect, False, False, 0)
         content.add(row)
         result = caption("")
-        caption(providers.LOCAL_PRIVACY_NOTE, dim=True)
-        test = Gtk.Button(label="測試")
-        cancel = Gtk.Button(label="取消")
-        save = Gtk.Button(label="儲存")
+        caption(t(providers.LOCAL_PRIVACY_NOTE), dim=True)
+        test = Gtk.Button(label=t("測試"))
+        cancel = Gtk.Button(label=t("取消"))
+        save = Gtk.Button(label=t("儲存"))
         save.get_style_context().add_class("suggested-action")
         actions = Gtk.Box(spacing=8)
         for widget in (save, cancel, test):  # left to right: 測試 取消 儲存
@@ -390,9 +444,9 @@ class ProvidersWindow(Gtk.Window):
             save.set_sensitive(ready and not state["saving"])
 
         def show(detection, saved):
-            status.set_text(providers.local_status_text(vendor, detection))
+            status.set_text(providers.local_status_text(vendor, detection, linux_text.lang()))
             redetect.set_sensitive(detection is not None)
-            items, index = providers.local_model_items(detection["models"] if detection else [], saved)
+            items, index = providers.local_model_items(detection["models"] if detection else [], saved, linux_text.lang())
             state["ids"] = [model_id for model_id, _label in items]
             combo.remove_all()
             for _model_id, label in items:
@@ -421,16 +475,16 @@ class ProvidersWindow(Gtk.Window):
             if state["closed"]:
                 return False
             state["testing"] = False
-            test.set_label("測試")
+            test.set_label(t("測試"))
             update_buttons()
-            result.set_text(providers.custom_result_text(ok, message))
+            result.set_text(providers.custom_result_text(ok, message, linux_text.lang()))
             return False
 
         def on_test(*_):
             model = selected()
             state["testing"] = True
             test.set_sensitive(False)
-            test.set_label(providers.CUSTOM_TESTING_TEXT)
+            test.set_label(t(providers.CUSTOM_TESTING_TEXT))
             result.set_text("")
 
             def run():
@@ -444,7 +498,7 @@ class ProvidersWindow(Gtk.Window):
             state["saving"] = False
             update_buttons()
             if not ok:
-                result.set_text(providers.custom_result_text(False, message))
+                result.set_text(providers.custom_result_text(False, message, linux_text.lang()))
                 return False
             dialog.destroy()
             self.tray.poll()
@@ -483,7 +537,7 @@ class ProvidersWindow(Gtk.Window):
     def open_custom_page(self):
         """「自訂（OpenAI 相容）…」: address, optional key, model, 測試／儲存／取消."""
         saved = custom_page_state()
-        dialog = Gtk.Dialog(title="WhisperTyper · 自訂（OpenAI 相容）", transient_for=self, modal=True)
+        dialog = Gtk.Dialog(title="WhisperTyper · " + t("自訂（OpenAI 相容）"), transient_for=self, modal=True)
         dialog.set_default_size(480, -1)
         content = dialog.get_content_area()
         content.set_border_width(16)
@@ -497,28 +551,28 @@ class ProvidersWindow(Gtk.Window):
             content.add(label)
             return label
 
-        caption("網址")
+        caption(t("網址"))
         url = Gtk.Entry(text=saved["base_url"], placeholder_text="https://…/v1")
         content.add(url)
-        caption(providers.CUSTOM_URL_NOTE, dim=True)
-        caption("金鑰（可留空）")
+        caption(t(providers.CUSTOM_URL_NOTE), dim=True)
+        caption(t("金鑰（可留空）"))
         key_row = Gtk.Box(spacing=8)
         key = Gtk.Entry()
         key.set_visibility(False)           # never shows the text
         key.set_invisible_char("●")
-        key.set_placeholder_text(providers.custom_key_placeholder(saved["has_key"], False))
-        clear = Gtk.Button(label="清除金鑰")
+        key.set_placeholder_text(providers.custom_key_placeholder(saved["has_key"], False, linux_text.lang()))
+        clear = Gtk.Button(label=t("清除金鑰"))
         key_row.pack_start(key, True, True, 0)
         key_row.pack_start(clear, False, False, 0)
         content.add(key_row)
-        caption("模型")
+        caption(t("模型"))
         model = Gtk.Entry(text=saved["model"], placeholder_text="gpt-4o-mini / llama3")
         content.add(model)
         result = caption("")
-        caption(providers.CUSTOM_PRIVACY_NOTE, dim=True)
-        test = Gtk.Button(label="測試")
-        cancel = Gtk.Button(label="取消")
-        save = Gtk.Button(label="儲存")
+        caption(t(providers.CUSTOM_PRIVACY_NOTE), dim=True)
+        test = Gtk.Button(label=t("測試"))
+        cancel = Gtk.Button(label=t("取消"))
+        save = Gtk.Button(label=t("儲存"))
         save.get_style_context().add_class("suggested-action")
         actions = Gtk.Box(spacing=8)
         for widget in (save, cancel, test):  # left to right: 測試 取消 儲存
@@ -529,17 +583,17 @@ class ProvidersWindow(Gtk.Window):
         def on_clear(*_):
             key.set_text("")
             state["cleared"] = True
-            key.set_placeholder_text(providers.custom_key_placeholder(saved["has_key"], True))
+            key.set_placeholder_text(providers.custom_key_placeholder(saved["has_key"], True, linux_text.lang()))
 
         def finish_test(ok, message):
             test.set_sensitive(True)
-            test.set_label("測試")
-            result.set_text(providers.custom_result_text(ok, message))
+            test.set_label(t("測試"))
+            result.set_text(providers.custom_result_text(ok, message, linux_text.lang()))
             return False
 
         def on_test(*_):
             test.set_sensitive(False)
-            test.set_label(providers.CUSTOM_TESTING_TEXT)
+            test.set_label(t(providers.CUSTOM_TESTING_TEXT))
             result.set_text("")
             args = (url.get_text(), model.get_text(), key.get_text(), state["cleared"])
 
@@ -551,7 +605,7 @@ class ProvidersWindow(Gtk.Window):
         def on_save(*_):
             ok, message = custom_save(url.get_text(), model.get_text(), key.get_text(), state["cleared"])
             if not ok:
-                result.set_text(providers.custom_result_text(False, message))
+                result.set_text(providers.custom_result_text(False, message, linux_text.lang()))
                 return
             dialog.destroy()
             self.refresh_custom()
@@ -571,19 +625,19 @@ class ProvidersWindow(Gtk.Window):
         self.polish_buttons[polish].set_active(True)
         keys = data.get("keys") or {}
         groq = keys.get("groq", {}).get("present", bool(data.get("groq_key")))
-        self.asr_warn.set_text("" if groq else "⚠ 尚未設定金鑰，會改用本機辨識")
+        self.asr_warn.set_text("" if groq else t("⚠ 尚未設定金鑰，會改用本機辨識"))
         for option in self.polish_options:
             self.polish_warns[option["id"]].set_text(polish_warning(option, keys))
         custom = data.get("custom")
         if custom is not None and "custom" in self.polish_warns:
             self.polish_warns["custom"].set_text(
-                providers.custom_side_text(bool(custom.get("configured")), self.custom_model))
+                providers.custom_side_text(bool(custom.get("configured")), self.custom_model, linux_text.lang()))
             self.polish_warns["custom"].get_style_context().add_class("dim-label")
         for vendor in providers.local_vendors():
             local = data.get(vendor)
             if local is not None and vendor in self.polish_warns:
                 self.polish_warns[vendor].set_text(
-                    providers.local_side_text(bool(local.get("configured")), str(local.get("model") or "")))
+                    providers.local_side_text(bool(local.get("configured")), str(local.get("model") or ""), linux_text.lang()))
                 self.polish_warns[vendor].get_style_context().add_class("dim-label")
         for option in self.key_options:
             vendor, name = option["id"], option["label"]
@@ -591,8 +645,8 @@ class ProvidersWindow(Gtk.Window):
             present = info.get("present", groq if vendor == "groq" else False)
             status, button, env = self.key_rows[vendor]
             status.set_text(key_status_text(present, verified.get(vendor)))
-            button.set_label("更換…" if present else "設定…")
-            env.set_text("目前使用環境變數的 %s 金鑰，在這裡更換不會生效。" % name)
+            button.set_label(t("更換…") if present else t("設定…"))
+            env.set_text(t("目前使用環境變數的 %s 金鑰，在這裡更換不會生效。") % name)
             env.set_visible(bool(info.get("from_env")))
         self.syncing = False
 
@@ -609,56 +663,81 @@ class Tray:
         self.indicator.set_title("WhisperTyper")
         self.indicator.set_status(Indicator.IndicatorStatus.ACTIVE)
         self.menu = Gtk.Menu()
-        self.status = self.item("WhisperTyper · 待命", sensitive=False)
-        self.engine = self.item("辨識引擎：載入中…", sensitive=False)
-        self.last = self.item("上一句：—", sensitive=False)
-        self.item("変換：開始／結束錄音", sensitive=False)
+        self.status = self.item("WhisperTyper · " + state_label("idle"), sensitive=False)
+        self.engine = self.item(t("辨識引擎：%s") % t("載入中…"), sensitive=False)
+        self.last = self.item(t("上一句：%s") % "—", sensitive=False)
+        self.item(t("変換：開始／結束錄音"), sensitive=False)
         self.separator()
-        self.toggle = self.item("開始錄音", lambda *_: self.command("toggle", delay=True))
-        self.cancel = self.item("取消錄音", lambda *_: self.command("cancel"))
+        self.toggle = self.item(t("開始錄音"), lambda *_: self.command("toggle", delay=True))
+        self.cancel = self.item(t("取消錄音"), lambda *_: self.command("cancel"))
         self.separator()
         self.mode_items = {}
         group = None
-        for mode, label in MODES.items():
-            item = Gtk.RadioMenuItem.new_with_label_from_widget(group, label)
+        for mode in MODES:
+            item = Gtk.RadioMenuItem.new_with_label_from_widget(group, mode_label(mode))
             if group is None:
                 group = item
             item.connect("toggled", self.mode_changed, mode)
             self.mode_items[mode] = item
             self.menu.append(item)
+        # 「說話語言」：the backend owns speak= (config); rows are rebuilt from status-json.
+        self.speak = Gtk.MenuItem(label=speak_menu_label("zh-TW", None))
+        self.speak_menu = Gtk.Menu()
+        self.speak.set_submenu(self.speak_menu)
+        self.speak_items = {}
+        self.menu.append(self.speak)
+        self.build_speak_rows([{"id": "zh-TW", "label": t("繁體中文")}, {"id": "en", "label": "English"}])
         # 「翻譯輸出」：the backend owns translate= (config); rows are rebuilt from status-json.
         self.translate = Gtk.MenuItem(label=translate_menu_label("off"))
         self.translate_menu = Gtk.Menu()
         self.translate.set_submenu(self.translate_menu)
         self.translate_items = {}
         self.menu.append(self.translate)
-        self.build_translate_rows([{"id": "en", "label": "英文"}, {"id": "ja", "label": "日文"},
-                                   {"id": "ko", "label": "韓文"}])
+        self.build_translate_rows([{"id": code, "label": t(zh_name)} for code, zh_name, _ in translation.LANGUAGES])
         self.separator()
-        self.ai = Gtk.CheckMenuItem(label="允許 AI 潤飾（Groq）")
+        self.ai = Gtk.CheckMenuItem(label=polish_toggle_label("groq"))
         self.ai.connect("toggled", lambda *_: None if self.syncing else self.command("ai"))
         self.menu.append(self.ai)
-        self.item("自訂詞彙…", self.open_vocabulary)
-        self.item("服務與金鑰…", self.show_providers)
-        self.autostart = Gtk.CheckMenuItem(label="登入後自動啟動")
+        self.item(t("自訂詞彙…"), self.open_vocabulary)
+        self.item(t("服務與金鑰…"), self.show_providers)
+        self.autostart = Gtk.CheckMenuItem(label=t("登入後自動啟動"))
         self.autostart.set_active(self.autostart_enabled())
         self.autostart.connect("toggled", self.change_autostart)
         self.menu.append(self.autostart)
-        self.item("查看記錄", self.show_logs)
+        self.item(t("查看記錄"), self.show_logs)
         self.separator()
-        self.reload_item = self.item("重啟並載入程式", self.reload_app)
-        self.item("結束 WhisperTyper", self.quit)
+        self.reload_item = self.item(t("重啟並載入程式"), self.reload_app)
+        self.item(t("結束 WhisperTyper"), self.quit)
         self.menu.show_all()
         self.indicator.set_menu(self.menu)
         GLib.timeout_add(500, self.poll)
         self.poll()
+
+    def build_speak_rows(self, languages):
+        for row in self.speak_menu.get_children():
+            self.speak_menu.remove(row)
+        self.speak_items = {}
+        group = None
+        for lang in languages:
+            row = Gtk.RadioMenuItem.new_with_label_from_widget(group, lang["label"])
+            if group is None:
+                group = row
+            row.connect("toggled", self.speak_changed, lang["id"])
+            self.speak_items[lang["id"]] = row
+            self.speak_menu.append(row)
+        self.speak_menu.show_all()
+
+    def speak_changed(self, item, value):
+        if self.syncing or not item.get_active():
+            return
+        self.command("speak " + value)
 
     def build_translate_rows(self, languages):
         for row in self.translate_menu.get_children():
             self.translate_menu.remove(row)
         self.translate_items = {}
         group = None
-        for value, label in [("off", "關閉")] + [(lang["id"], "翻成" + lang["label"]) for lang in languages]:
+        for value, label in [("off", t_state("關閉"))] + [(lang["id"], t("翻成%s") % lang["label"]) for lang in languages]:
             row = Gtk.RadioMenuItem.new_with_label_from_widget(group, label)
             if group is None:
                 group = row
@@ -688,7 +767,7 @@ class Tray:
             try:
                 request(command)
             except OSError:
-                subprocess.run(["notify-send", "WhisperTyper", "語音服務尚未就緒，請稍後再試。"])
+                subprocess.run(["notify-send", "WhisperTyper", t("語音服務尚未就緒，請稍後再試。")])
             GLib.idle_add(lambda: (self.poll(), False)[1])
         def start():
             threading.Thread(target=run, daemon=True).start()
@@ -706,7 +785,7 @@ class Tray:
             try:
                 data = json.loads(request("status-json"))
             except (OSError, ValueError):
-                data = {"state": "offline", "mode": "ai", "deepseek": False, "engine": "載入中…"}
+                data = {"state": "offline", "mode": "ai", "deepseek": False, "engine": t("載入中…")}
             GLib.idle_add(self.refresh, data)
         threading.Thread(target=run, daemon=True).start()
         return True
@@ -741,15 +820,15 @@ class Tray:
         self.syncing = True
         self.data = data
         state = data.get("state", "offline")
-        label = LABELS.get(state, state)
+        label = state_label(state)
         self.apply("status", "WhisperTyper · " + label, self.status.set_label)
-        self.apply("engine", "辨識引擎：" + data.get("engine", "small · CPU int8"), self.engine.set_label)
-        self.apply("last", "上一句：" + self.describe_last(data.get("last")), self.last.set_label)
+        self.apply("engine", t("辨識引擎：%s") % data.get("engine", "small · CPU int8"), self.engine.set_label)
+        self.apply("last", t("上一句：%s") % self.describe_last(data.get("last")), self.last.set_label)
         self.apply("icon", (state, label), self.set_icon)
-        badge = translate_badge(data.get("translate"))
+        badge = indicator_badge(data)
         self.apply("indicator_label", label + (" · " + badge if badge else ""),
-                   lambda v: self.indicator.set_label(v, "錄音中 · EN"))
-        self.apply("toggle_label", "結束錄音並辨識" if state == "recording" else "開始錄音", self.toggle.set_label)
+                   lambda v: self.indicator.set_label(v, t("錄音中") + " · EN"))
+        self.apply("toggle_label", t("結束錄音並辨識") if state == "recording" else t("開始錄音"), self.toggle.set_label)
         self.apply("toggle_sensitive", state in {"idle", "recording"}, self.toggle.set_sensitive)
         self.apply("cancel_sensitive", state == "recording", self.cancel.set_sensitive)
         self.apply("reload_sensitive", can_reload(state), self.reload_item.set_sensitive)
@@ -757,6 +836,8 @@ class Tray:
         self.sync_toggle(self.ai, data.get("deepseek", False))
         self.apply("ai_label", polish_toggle_label(data.get("polish")), self.ai.set_label)
         self.apply("ai_mode_label", polish_mode_label(data.get("polish")), self.mode_items["ai"].set_label)
+        if "speak" in self.__dict__:
+            self.refresh_speak(data)
         if "translate" in self.__dict__:
             self.refresh_translate(data)
         verified = self.__dict__.setdefault("key_verified", {})
@@ -768,6 +849,17 @@ class Tray:
         self.syncing = False
         return False
 
+    def refresh_speak(self, data):
+        """The 「說話語言」 submenu: rows from the backend's table, the saved language checked."""
+        languages = data.get("speak_languages")
+        if languages:
+            self.apply("speak_languages", tuple((lang.get("id"), lang.get("label")) for lang in languages),
+                       lambda _: self.build_speak_rows(languages))
+        setting = data.get("speak") or "zh-TW"
+        self.apply("speak_label", speak_menu_label(setting, languages), self.speak.set_label)
+        if setting in self.speak_items:
+            self.sync_toggle(self.speak_items[setting], True)
+
     def refresh_translate(self, data):
         """The 「翻譯輸出」 submenu: usable only in AI mode with AI polishing allowed (translation rides on it)."""
         languages = data.get("translate_languages")
@@ -775,9 +867,8 @@ class Tray:
             self.apply("translate_languages", tuple((lang.get("id"), lang.get("label")) for lang in languages),
                        lambda _: self.build_translate_rows(languages))
         setting = data.get("translate") or "off"
-        usable = data.get("mode") == "ai" and bool(data.get("deepseek"))
-        self.apply("translate_label", translate_menu_label(setting) if usable
-                   else "翻譯輸出（需選 AI 整理並允許 AI 潤飾）", self.translate.set_label)
+        label, usable = translate_item_state(data)
+        self.apply("translate_label", label, self.translate.set_label)
         self.apply("translate_sensitive", usable, self.translate.set_sensitive)
         if setting in self.translate_items:
             self.sync_toggle(self.translate_items[setting], True)
@@ -786,17 +877,18 @@ class Tray:
     def describe_last(last):
         if not last:
             return "—"
-        engines = {"groq:whisper-large-v3": "Groq", "groq:whisper-large-v3-turbo": "Groq", "local": "本機", "local(fallback)": "本機（Groq 失敗）",
-                   "groq:qwen/qwen3.8-27b": "Groq", "deepseek": "DeepSeek", "rules": "規則（AI 未回應）", "none": "無"}
+        engines = {"groq:whisper-large-v3": "Groq", "groq:whisper-large-v3-turbo": "Groq", "local": t("本機"),
+                   "local(fallback)": t("本機（Groq 失敗）"), "groq:qwen/qwen3.8-27b": "Groq", "deepseek": "DeepSeek",
+                   "rules": t("規則（AI 未回應）"), "none": t("無")}
         asr = last.get("asr_engine", "")
         polish = last.get("polish_engine", "")
-        for vendor, label in (("custom", "自訂"), ("ollama", "Ollama"), ("lmstudio", "LM Studio")):
+        for vendor, label in (("custom", t("自訂")), ("ollama", "Ollama"), ("lmstudio", "LM Studio")):
             if polish == vendor or polish.startswith(vendor + ":"):
-                polish = label + "：" + polish[len(vendor) + 1:] if ":" in polish else label
+                polish = label + t("：") + polish[len(vendor) + 1:] if ":" in polish else label
                 engines = dict(engines, **{polish: polish})
                 break
-        translated = "" if "translated" not in last else (" · 已翻譯" if last["translated"] else " · 翻譯失敗")
-        return "%.1f 秒（辨識 %s · 潤飾 %s%s）" % (
+        translated = "" if "translated" not in last else (t(" · 已翻譯") if last["translated"] else t(" · 翻譯失敗"))
+        return t("%.1f 秒（辨識 %s · 潤飾 %s%s）") % (
             last.get("total", 0.0), engines.get(asr, asr or "?"), engines.get(polish, polish or "?"), translated)
 
     def show_providers(self, *_):
@@ -815,9 +907,9 @@ class Tray:
                 with os.fdopen(fd, "w", encoding="utf-8") as handle:
                     handle.write(VOCAB_TEMPLATE)
             subprocess.Popen(["xdg-open", str(VOCAB_PATH)])
-            subprocess.Popen(["notify-send", "WhisperTyper", "改完存檔，下一句就生效（不用重啟）。"])
+            subprocess.Popen(["notify-send", "WhisperTyper", t("改完存檔，下一句就生效（不用重啟）。")])
         except OSError:
-            subprocess.run(["notify-send", "WhisperTyper", "無法開啟詞彙檔：" + str(VOCAB_PATH)])
+            subprocess.run(["notify-send", "WhisperTyper", t("無法開啟詞彙檔：%s") % VOCAB_PATH])
 
     def mode_changed(self, item, mode):
         if not self.syncing and item.get_active():
@@ -833,34 +925,34 @@ class Tray:
         result = subprocess.run(["systemctl", "--user", action, "voicetyper.service", "voicetyper-tray.service"],
                                 capture_output=True)
         if result.returncode:
-            subprocess.run(["notify-send", "WhisperTyper", "無法變更自動啟動設定。"])
+            subprocess.run(["notify-send", "WhisperTyper", t("無法變更自動啟動設定。")])
 
     def ask_key(self, vendor="groq", parent=None):
         name = providers.provider(vendor)["label"]
-        dialog = Gtk.Dialog(title="WhisperTyper · %s 金鑰" % name, transient_for=parent, modal=parent is not None)
-        dialog.add_buttons("取消", Gtk.ResponseType.CANCEL, "儲存並驗證", Gtk.ResponseType.OK)
+        dialog = Gtk.Dialog(title=t("WhisperTyper · %s 金鑰") % name, transient_for=parent, modal=parent is not None)
+        dialog.add_buttons(t("取消"), Gtk.ResponseType.CANCEL, t("儲存並驗證"), Gtk.ResponseType.OK)
         dialog.set_default_size(460, -1)
         save_button = dialog.get_widget_for_response(Gtk.ResponseType.OK)
         save_button.set_sensitive(False)
         content = dialog.get_content_area()
         content.set_border_width(16)
         content.set_spacing(10)
-        content.add(Gtk.Label(label="貼上 %s API Key（只存在這台電腦，權限 600）：" % name, xalign=0))
+        content.add(Gtk.Label(label=t("貼上 %s API Key（只存在這台電腦，權限 600）：") % name, xalign=0))
         entry = Gtk.Entry()
         entry.set_visibility(False)          # shows ● per character, never the text
         entry.set_invisible_char("●")
         content.add(entry)
-        show = Gtk.CheckButton(label="顯示內容（核對用）")
+        show = Gtk.CheckButton(label=t("顯示內容（核對用）"))
         show.connect("toggled", lambda button: entry.set_visibility(button.get_active()))
         content.add(show)
-        feedback = Gtk.Label(label="尚未輸入", xalign=0)
+        feedback = Gtk.Label(label=t("尚未輸入"), xalign=0)
         content.add(feedback)
         state = {"key": None}
 
         def changed(*_):
             key, message = providers.validate_key(vendor, entry.get_text())
             state["key"] = key
-            feedback.set_text(message)
+            feedback.set_text(t(message))
             save_button.set_sensitive(key is not None)
 
         entry.connect("changed", changed)
@@ -874,14 +966,14 @@ class Tray:
         try:
             cloud_asr.save_key(vendor_key_path(vendor), key)
         except OSError:
-            subprocess.run(["notify-send", "WhisperTyper", "無法儲存 %s 金鑰。" % name])
+            subprocess.run(["notify-send", "WhisperTyper", t("無法儲存 %s 金鑰。") % name])
             return
         self.key_verified.pop(vendor, None)
 
         def verify():
             ok, message = providers.check_key(vendor, key)
             self.key_verified[vendor] = ok
-            subprocess.run(["notify-send", "WhisperTyper", "%s 金鑰已儲存。%s" % (name, message)])
+            subprocess.run(["notify-send", "WhisperTyper", t("%s 金鑰已儲存。%s") % (name, t(message))])
             GLib.idle_add(lambda: (self.poll(), False)[1])
 
         threading.Thread(target=verify, daemon=True).start()
@@ -889,7 +981,7 @@ class Tray:
     def show_logs(self, *_):
         logs = subprocess.run(["journalctl", "--user", "-u", "voicetyper", "-u", "voicetyper-tray", "-n", "100", "--no-pager"],
                               capture_output=True).stdout
-        child = subprocess.Popen(["zenity", "--text-info", "--title=WhisperTyper · 記錄", "--width=800", "--height=500"], stdin=subprocess.PIPE)
+        child = subprocess.Popen(["zenity", "--text-info", "--title=WhisperTyper · " + t("記錄"), "--width=800", "--height=500"], stdin=subprocess.PIPE)
         threading.Thread(target=child.communicate, args=(logs,), daemon=True).start()
 
     def reload_app(self, *_):
@@ -898,13 +990,13 @@ class Tray:
         repo_dir = resolve_repo_dir(ROOT)
         if repo_dir is None:
             subprocess.run(["notify-send", "WhisperTyper",
-                            "找不到專案原始碼目錄，請先在專案目錄執行 bash linux/install-ui.sh。"])
+                            t("找不到專案原始碼目錄，請先在專案目錄執行 bash linux/install-ui.sh。")])
             return
         script = repo_dir / "linux/reload.sh"
         if not script.is_file():
             script = ROOT / "reload.sh"
         if not script.is_file():
-            subprocess.run(["notify-send", "WhisperTyper", "找不到 linux/reload.sh，無法載入新程式。"])
+            subprocess.run(["notify-send", "WhisperTyper", t("找不到 linux/reload.sh，無法載入新程式。")])
             return
         cmd = ["systemd-run", "--user", "--collect"]
         for var in ("DISPLAY", "WAYLAND_DISPLAY", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"):
@@ -913,7 +1005,7 @@ class Tray:
         cmd.extend(["/usr/bin/env", "bash", str(script), str(repo_dir)])
         result = subprocess.run(cmd, capture_output=True)
         if result.returncode:
-            subprocess.run(["notify-send", "WhisperTyper", "無法啟動重啟程序，請檢查 systemd 使用者服務狀態。"])
+            subprocess.run(["notify-send", "WhisperTyper", t("無法啟動重啟程序，請檢查 systemd 使用者服務狀態。")])
 
     def quit(self, *_):
         subprocess.Popen(["systemctl", "--user", "stop", "voicetyper.service", "voicetyper-tray.service"])

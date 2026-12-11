@@ -24,23 +24,45 @@ gpu.register_cuda_dlls()  # before anything imports ctranslate2
 from .hotkey_policy import RightAltPolicy
 from .recorder import SAMPLE_RATE, Recorder
 from .session import Session, build_reload_command, parse_wait_pid
+from .text_en import tr, tr_state
+from . import text_en
 
 import cloud_polish  # repo-root shared (custom service 「測試」)
+import ui_text  # repo-root shared (the Chinese marker for texts localized at the display boundary)
 import key_rejection  # repo-root shared (401/403 notice helper)
 import providers  # repo-root shared (vendor table, key format check and verification)
 import speech_gate  # repo-root shared silence gate
+import languages  # repo-root shared (spoken-language table)
 import translation  # repo-root shared (translate output)
 from text_processing import filter_asr_result  # repo-root shared rules
 
 HOTWORDS = os.environ.get(
     "WHISPERTYPER_HOTWORDS", "VS Code, GitHub, bug, Python, Windows, SSH, Linux, API")
-MODE_LABELS = {"raw": "原文（只轉繁體）", "clean": "本機去贅詞", "ai": "AI 整理"}
+
+
+# The warnings travel as Chinese (known texts are matched against them) and are put into the UI language
+# where they are shown (ui_text.tr here is only the marker; its English is in text_en.EN).
+ASR_FALLBACK_NOTICE = ui_text.tr("Groq 雲端辨識未回應，已改用本機辨識。")
+
+
+def localize_warning(warning):
+    """A carried-around Chinese warning (possibly the ASR fallback notice in front of another one) in the UI language."""
+    if not warning:
+        return warning
+    if warning.startswith(ASR_FALLBACK_NOTICE + " "):
+        return tr(ASR_FALLBACK_NOTICE) + " " + localize_warning(warning[len(ASR_FALLBACK_NOTICE) + 1:])
+    return tr(warning)
+
+
+def mode_label(mode):
+    """Tray text of a polish mode."""
+    return {"raw": tr("原文"), "clean": tr("本機去贅詞"), "ai": tr("AI 整理")}[mode]
 
 
 def polish_menu_label(vendor):
     """Tray text for the AI polish mode: names the vendor from the table (Groq Qwen if unknown)."""
-    labels = {o["id"]: o["label"] for o in providers.polish_options()}
-    return "AI 整理（%s）" % labels.get(vendor, "Groq Qwen")
+    labels = {o["id"]: o["label"] for o in providers.polish_options(text_en.language())}
+    return tr("AI 整理（%s）") % labels.get(vendor, "Groq Qwen")
 
 
 class ProvidersAdapter:
@@ -56,7 +78,8 @@ class ProvidersAdapter:
             verified[vendor] = False
         return {"asr": config.get_asr(), "polish": config.get_polish(),
                 "keys": config.key_status(), "verified": verified,
-                "polish_options": providers.polish_options(), "key_options": providers.key_options(),
+                "polish_options": providers.polish_options(text_en.language()),
+                "key_options": providers.key_options(text_en.language()),
                 "custom": self._custom_state(), **self._local_state()}
 
     @staticmethod
@@ -82,17 +105,17 @@ class ProvidersAdapter:
     @staticmethod
     def key_hint(vendor):
         """The table's key hint for the dialog, in parentheses ("" when the vendor has none)."""
-        details = providers.key_details().get(vendor, {})
-        return "（%s）" % details["key_hint"] if details.get("key_hint") else ""
+        details = providers.key_details(text_en.language()).get(vendor, {})
+        return tr("（%s）") % details["key_hint"] if details.get("key_hint") else ""
 
     def save_and_verify_key(self, vendor, raw, done):
-        name = {o["id"]: o["label"] for o in providers.key_options()}.get(vendor, vendor)
+        name = {o["id"]: o["label"] for o in providers.key_options(text_en.language())}.get(vendor, vendor)
 
         def finished(verified, message):
             self.verified[vendor] = verified
-            title = {True: "%s 金鑰已儲存，可以使用" % name, False: "%s 金鑰沒有生效" % name,
-                     None: "%s 金鑰已儲存，尚未驗證" % name}[verified]
-            self.app.notify(title, message)
+            title = {True: tr("%s 金鑰已儲存，可以使用") % name, False: tr("%s 金鑰沒有生效") % name,
+                     None: tr("%s 金鑰已儲存，尚未驗證") % name}[verified]
+            self.app.notify(title, tr(message))
             self.app._refresh_tray()
             done(verified, message)
         self.app.save_and_verify_key(vendor, raw, finished)
@@ -114,8 +137,8 @@ class ProvidersAdapter:
             return False, str(error)
         except OSError:
             log.info("local model write failed")
-            return False, "設定寫入失敗，請確認設定資料夾可以寫入。"
-        return True, "已儲存"
+            return False, tr("設定寫入失敗，請確認設定資料夾可以寫入。")
+        return True, tr("已儲存")
 
     def save_local_page(self, vendor, model):
         """The local page's 「儲存」: (ok, message). Save the model, then select the vendor as polish;
@@ -150,8 +173,8 @@ class ProvidersAdapter:
             return False, str(error)
         except OSError:
             log.info("custom settings write failed")
-            return False, "自訂設定寫入失敗，請確認設定資料夾可以寫入。"
-        return True, "已儲存"
+            return False, tr("自訂設定寫入失敗，請確認設定資料夾可以寫入。")
+        return True, tr("已儲存")
 
     def save_custom_key(self, raw):
         """Save the optional key, or clear it when empty: (ok, message). Never echoes the key."""
@@ -165,8 +188,8 @@ class ProvidersAdapter:
                 config.clear_provider_key("custom")
         except Exception:
             log.info("key save failed: custom")
-            return False, ("金鑰清除失敗，請到 Windows 認證管理員或設定資料夾手動刪除" if not key
-                           else "金鑰儲存失敗，請再試一次")
+            return False, (tr("金鑰清除失敗，請到 Windows 認證管理員或設定資料夾手動刪除") if not key
+                           else tr("金鑰儲存失敗，請再試一次"))
         self.app._key_saved("custom")
         return True, message
 
@@ -258,7 +281,7 @@ def _single_instance(reloading=False):
             return handle
         kernel32.CloseHandle(handle)
         if time.monotonic() >= deadline:
-            ctypes.windll.user32.MessageBoxW(None, "WhisperTyper 已經在執行（看右下角系統匣）。", "WhisperTyper", 0x40)
+            ctypes.windll.user32.MessageBoxW(None, tr("WhisperTyper 已經在執行（看右下角系統匣）。"), "WhisperTyper", 0x40)
             sys.exit(0)
         time.sleep(0.05)
 
@@ -281,7 +304,7 @@ class App:
         self._rejected = set()
         self.spawn = lambda fn: threading.Thread(target=fn, daemon=True).start()
         self.key_check_opener = urllib.request.urlopen
-        self.engine = "載入中…"
+        self.engine = tr("載入中…")
         self.hook = winio.KeyboardHook(self._on_key)
 
     # ------------------------------------------------------------------ model
@@ -305,7 +328,7 @@ class App:
                     return download_model(name, local_files_only=True)
                 except Exception:
                     log.info("model %s not cached, downloading", name)
-                    self.notify("正在下載辨識模型", "%s，第一次需要幾分鐘。" % name)
+                    self.notify(tr("正在下載辨識模型"), tr("%s，第一次需要幾分鐘。") % name)
                     return download_model(name)
 
             def factory(candidate):
@@ -331,15 +354,15 @@ class App:
                 log.warning("engine %s failed: %s", describe(candidate), message)
             if failures:
                 gpu_failed = any(c.device == "cuda" for c, _m in failures)
-                self.notify("顯示卡無法使用" if gpu_failed else "辨識模型無法載入",
-                            "已改用 %s 辨識。" % describe(chosen))
+                self.notify(tr("顯示卡無法使用") if gpu_failed else tr("辨識模型無法載入"),
+                            tr("已改用 %s 辨識。") % describe(chosen))
             self.engine = describe(chosen)
             log.info("engine %s ready in %.1fs", self.engine, time.time() - t)
             self._refresh_tray()
         except Exception as error:
             self.model_error = error
             log.exception("model load failed")
-            self.notify("辨識模型載入失敗", str(error))
+            self.notify(tr("辨識模型載入失敗"), tr(str(error)))
         finally:
             self.model_ready.set()
 
@@ -348,7 +371,7 @@ class App:
         if self.model is None:
             return None
         segments, _info = self.model.transcribe(
-            audio, language="zh", beam_size=5, vad_filter=True, hotwords=HOTWORDS,
+            audio, language=config.get_speak().whisper, beam_size=5, vad_filter=True, hotwords=HOTWORDS,
             condition_on_previous_text=False, no_speech_threshold=0.5, log_prob_threshold=-1.0)
         return list(segments)
 
@@ -393,7 +416,7 @@ class App:
                 log.exception("microphone failed")
                 with self.session_lock:
                     self.session.cancel()
-                self.notify("無法開啟麥克風", str(error))
+                self.notify(tr("無法開啟麥克風"), tr(str(error)))
                 return
             self.ui.call(self.ui.show_status, "recording")
             self._refresh_tray()
@@ -413,14 +436,14 @@ class App:
                 started = True
             except Exception as error:
                 log.exception("stopping recording failed")
-                self.notify("錄音結束失敗", str(error))
+                self.notify(tr("錄音結束失敗"), tr(str(error)))
             finally:
                 if not started:
                     with self.session_lock:
                         self.session.finish()
                     self.ui.call(self.ui.show_status, None)
         elif result == "busy_notice":
-            self.notify("WhisperTyper", "還在辨識上一段，請稍候")
+            self.notify("WhisperTyper", tr("還在辨識上一段，請稍候"))
 
     def _play_ready_cue(self):
         """Soft system sound once the microphone delivers audio: "you can speak now".
@@ -443,7 +466,7 @@ class App:
         try:
             if len(audio) < SAMPLE_RATE * 0.2:
                 self.ui.call(self.ui.show_status, None)
-                self.notify("WhisperTyper", "沒有錄到聲音，請檢查麥克風")
+                self.notify("WhisperTyper", tr("沒有錄到聲音，請檢查麥克風"))
                 return
             asr_setting = config.get_asr()
             groq_key = config.get_groq_key() if asr_setting != "local" else None
@@ -451,15 +474,16 @@ class App:
                 self.model_ready.wait()
                 if self.model is None:
                     self.ui.call(self.ui.show_status, None)
-                    self.notify("辨識模型無法使用", str(self.model_error))
+                    self.notify(tr("辨識模型無法使用"), tr(str(self.model_error)))
                     return
             vocab_path = config.vocabulary_path()
+            spoken = config.get_speak()  # once per sentence: a changed setting applies to the next one
             t = time.time()
             asr = pipeline.transcribe(
                 audio, asr=asr_setting, groq_key=groq_key,
                 local_decode=self._decode_local_segments,
                 vocab_path=vocab_path, log=log.info,
-                speech_detector=SPEECH_DETECTOR)
+                speech_detector=SPEECH_DETECTOR, language=spoken.whisper, spoken=spoken)
             asr_elapsed = time.time() - t
             log.info("%s", pipeline.format_asr_log(len(audio) / SAMPLE_RATE, asr, asr_elapsed))
             for vendor in asr.key_rejected:
@@ -469,19 +493,23 @@ class App:
             if asr.gate is not None and not asr.gate.send:
                 log.info("%s", pipeline.format_gate_log(asr.gate))
                 self.ui.call(self.ui.show_status, None)
-                self.notify("WhisperTyper", "未偵測到語音")
+                self.notify("WhisperTyper", tr("未偵測到語音"))
                 return
             if asr.engine is None:
                 self.ui.call(self.ui.show_status, None)
-                self.notify("辨識模型無法使用", str(self.model_error or "雲端與本機辨識皆失敗"))
+                self.notify(tr("辨識模型無法使用"), tr(str(self.model_error or tr("雲端與本機辨識皆失敗"))))
                 return
             if not asr.text:
                 self.ui.call(self.ui.show_status, None)
-                self.notify("WhisperTyper", "沒有聽到內容")
+                self.notify("WhisperTyper", tr("沒有聽到內容"))
                 return
             mode = config.get_mode()
             polish_setting = config.get_polish()
             translate = config.get_translate()  # once per sentence: a changed setting applies to the next one
+            if translate and spoken.id != languages.DEFAULT:
+                # translation assumes Mandarin input: with another spoken language the setting is skipped
+                log.info("translate=%s skipped: speak=%s", translate, spoken.id)
+                translate = None
             polish_info = {}
             stage = "polish"
             t = time.time()
@@ -498,25 +526,26 @@ class App:
                 already_normalized=True,
                 info=polish_info,
                 log=log.info,
-                **({"translate": translate} if translate else {}))
+                **({"translate": translate} if translate else {}),
+                **({"spoken": spoken} if spoken.id != languages.DEFAULT else {}))
             polish_elapsed = time.time() - t
             log.info("%s", pipeline.format_polish_log(
-                mode, text, polish_elapsed, polish_info.get("polish_engine", "none"), warning))
+                mode, text, polish_elapsed, polish_info.get("polish_engine", "none"), warning,
+                speak=spoken.id))
             for vendor in polish_info.get("key_rejected", ()):
                 self._notify_key_rejected(vendor, "polish")
                 warning = None  # the key notice replaces the repeating fallback warning
             if asr.fallback and not asr.key_rejected:
-                asr_notice = "Groq 雲端辨識未回應，已改用本機辨識。"
-                warning = (asr_notice + " " + warning) if warning else asr_notice
+                warning = (ASR_FALLBACK_NOTICE + " " + warning) if warning else ASR_FALLBACK_NOTICE
             self.ui.call(self.ui.show_status, None)
-            self.output(text, warning)
+            self.output(pipeline.with_sentence_end(text, spoken), warning)
         except Exception as error:
             log.exception("transcription failed")
             # A crash after a rejection (e.g. local fallback failing) must not hide the bad key.
             for vendor in getattr(error, "key_rejected", ()):
                 self._notify_key_rejected(vendor, stage)
             self.ui.call(self.ui.show_status, None)
-            self.notify("WhisperTyper 錯誤", str(error))
+            self.notify(tr("WhisperTyper 錯誤"), tr(str(error)))
         finally:
             with self.session_lock:
                 self.session.finish()
@@ -527,24 +556,24 @@ class App:
             outcome = tsf_client.deliver(text)
         except Exception:
             log.exception("tsf deliver crashed")
-            outcome = tsf_client.Outcome("window", "系統輸入法送字失敗", "exception")
+            outcome = tsf_client.Outcome("window", tr("系統輸入法送字失敗"), "exception")
         if outcome.action == "done":
             log.info("tsf -> done | %s", outcome.detail)
             if warning and self._should_warn(warning):
-                title = ("已貼上中文（翻譯失敗）" if translation.FAILED_WARNING in warning
-                         else "已貼上（規則整理）")
-                self.notify(title, warning)
+                title = (tr("已貼上中文（翻譯失敗）") if translation.FAILED_WARNING in warning
+                         else tr("已貼上（規則整理）"))
+                self.notify(title, localize_warning(warning))
             return
         reason = outcome.reason
         copied = winio.set_clipboard(text)
         log.info("tsf -> window reason=%s | %s copied=%s", outcome.reason, outcome.detail, copied)
         if not copied:
-            reason += "（剪貼簿也寫入失敗，請在視窗內手動複製）"
-        self.ui.call(self.ui.show_result, text, reason, warning)
+            reason += tr("（剪貼簿也寫入失敗，請在視窗內手動複製）")
+        self.ui.call(self.ui.show_result, text, reason, localize_warning(warning))
 
     # Setup states (no key / DeepSeek off) would repeat on every utterance:
     # tell the user once per run. Transient failures (timeout, odd result) always show.
-    ONCE_PER_RUN = ("找不到 DeepSeek 金鑰", "AI 潤飾已在設定中關閉", "找不到 Groq 金鑰")
+    ONCE_PER_RUN = ("找不到 DeepSeek 金鑰", "AI 潤飾已在設定中關閉", "找不到 Groq 金鑰")  # prefixes of the Chinese warnings
 
     def _should_warn(self, warning):
         if not warning.startswith(self.ONCE_PER_RUN):
@@ -559,7 +588,7 @@ class App:
         log.info("%s", key_rejection.log_line(vendor, stage))
         self._rejected.add(vendor)
         if self.key_notices.should_notify(vendor):
-            self.notify("WhisperTyper", key_rejection.message(vendor, stage))
+            self.notify("WhisperTyper", tr(key_rejection.message(vendor, stage)))
 
     # ------------------------------------------------------------------- tray
     def notify(self, title, message):
@@ -579,7 +608,7 @@ class App:
         draw.rounded_rectangle((24, 12, 40, 38), radius=8, fill="white")
         draw.arc((16, 22, 48, 46), start=0, end=180, fill="white", width=4)
         draw.line((32, 46, 32, 54), fill="white", width=4)
-        if config.get_translate():  # translate mode: a green corner dot (the tooltip names the language)
+        if config.get_translate() and config.get_speak().id == languages.DEFAULT:  # translate mode: a green corner dot (the tooltip names the language)
             draw.ellipse((40, 40, 63, 63), fill="#2e7d32", outline="white", width=3)
         return image
 
@@ -596,13 +625,13 @@ class App:
         import pystray
         item, menu = pystray.MenuItem, pystray.Menu
 
-        def mode_label(mode):
+        def mode_text(mode):
             if mode == "ai":  # the AI mode names the vendor it will use
                 return lambda _i: polish_menu_label(config.get_polish())
-            return MODE_LABELS[mode]
+            return mode_label(mode)
 
         def mode_item(mode):
-            return item(mode_label(mode), lambda _i, _m: self._set_mode(mode),
+            return item(mode_text(mode), lambda _i, _m: self._set_mode(mode),
                         checked=lambda _i: config.get_mode() == mode, radio=True)
 
         def translate_item(value, label):
@@ -611,35 +640,58 @@ class App:
 
         def translate_usable(_i=None):
             # Translation rides on AI polishing: only in AI mode with cloud polishing allowed.
-            return config.get_mode() == "ai" and config.deepseek_enabled()
+            return (config.get_mode() == "ai" and config.deepseek_enabled()
+                    and config.get_speak().id == languages.DEFAULT)
 
-        translate_menu = menu(translate_item("off", "關閉"), *[
-            translate_item(code, "翻成" + name) for code, name, _native in translation.LANGUAGES])
+        def translate_title(_i=None):
+            speak = config.get_speak()
+            if speak.id != languages.DEFAULT:  # translation assumes Mandarin input
+                return tr("翻譯輸出（說%s時不適用）") % tr(speak.label)
+            if translate_usable():
+                code = config.get_translate()
+                if code in (None, "off"):
+                    return tr("翻譯輸出：%s") % tr_state("關閉")
+                zh_name = next(name for c, name, _native in translation.LANGUAGES if c == code)
+                return tr("翻譯輸出：%s") % (tr("翻成%s") % tr(zh_name))
+            return tr("翻譯輸出（需選 AI 整理並允許雲端 AI 潤飾）")
+
+        def speak_item(entry):
+            return item(tr(entry.label), lambda _i, _m: self._set_speak(entry.id),
+                        checked=lambda _i: config.get_speak().id == entry.id, radio=True)
+
+        speak_menu = menu(*[speak_item(entry) for entry in languages.SPOKEN])
+
+        translate_menu = menu(translate_item("off", tr_state("關閉")), *[
+            translate_item(code, tr("翻成%s") % tr(name)) for code, name, _native in translation.LANGUAGES])
 
         return pystray.Icon("WhisperTyper", self._icon_image(), self._tray_title(), menu(
-            item("右 Alt：開始／結束錄音　Esc：取消", None, enabled=False),
-            item(lambda _i: "辨識引擎：" + pipeline.describe_active_asr(
+            item(tr("右 Alt：開始／結束錄音　Esc：取消"), None, enabled=False),
+            item(lambda _i: tr("辨識引擎：%s") % pipeline.describe_active_asr(
                 config.get_asr(), bool(config.get_groq_key()), self.engine), None, enabled=False),
             menu.SEPARATOR,
             mode_item("raw"), mode_item("clean"), mode_item("ai"),
-            item(lambda _i: config.translate_menu_label(config.get_translate() or "off") if translate_usable()
-                 else "翻譯輸出（需選 AI 整理並允許雲端 AI 潤飾）", translate_menu, enabled=translate_usable),
+            item(lambda _i: config.speak_menu_label(config.get_speak().id), speak_menu),
+            item(translate_title, translate_menu, enabled=translate_usable),
             menu.SEPARATOR,
-            item("允許雲端 AI 潤飾", lambda _i, _m: self._toggle_deepseek(),
+            item(tr("允許雲端 AI 潤飾"), lambda _i, _m: self._toggle_deepseek(),
                  checked=lambda _i: config.deepseek_enabled()),
-            item("服務與金鑰…", lambda _i, _m: self.ui.call(self.ui.show_providers, self.providers_adapter)),
-            item("自訂詞彙…", lambda _i, _m: self._open_vocabulary()),
-            item("開機自動啟動", lambda _i, _m: self._toggle_autostart(),
+            item(tr("服務與金鑰…"), lambda _i, _m: self.ui.call(self.ui.show_providers, self.providers_adapter)),
+            item(tr("自訂詞彙…"), lambda _i, _m: self._open_vocabulary()),
+            item(tr("開機自動啟動"), lambda _i, _m: self._toggle_autostart(),
                  checked=lambda _i: self._autostart_enabled()),
-            item("開啟記錄檔", lambda _i, _m: os.startfile(os.path.join(config.config_dir(), "whispertyper.log"))),
+            item(tr("開啟記錄檔"), lambda _i, _m: os.startfile(os.path.join(config.config_dir(), "whispertyper.log"))),
             menu.SEPARATOR,
-            item("重啟並載入程式", lambda _i, _m: self.reload_app(),
+            item(tr("重啟並載入程式"), lambda _i, _m: self.reload_app(),
                  enabled=lambda _i: self.can_reload()),
-            item("結束", lambda _i, _m: self.quit()),
+            item(tr("結束"), lambda _i, _m: self.quit()),
         ))
 
     def _set_mode(self, mode):
         config.set_mode(mode)
+        self._refresh_tray()
+
+    def _set_speak(self, value):
+        config.set_speak(value)
         self._refresh_tray()
 
     def _set_translate(self, value):
@@ -649,8 +701,12 @@ class App:
     @staticmethod
     def _tray_title():
         """Tooltip; names the output language while translating so it is never left on unnoticed."""
+        title = tr("WhisperTyper · 右 Alt 開始／結束")
+        speak = config.speak_badge(config.get_speak().id)
+        if speak:  # translation is skipped while speaking another language: show the spoken one
+            return title + tr(" · 說 %s") % speak
         badge = config.translate_badge(config.get_translate() or "off")
-        return "WhisperTyper · 右 Alt 開始／結束" + (" · 翻譯 " + badge if badge else "")
+        return title + (tr(" · 翻譯 %s") % badge if badge else "")
 
     def _set_asr(self, engine):
         config.set_asr(engine)
@@ -665,10 +721,10 @@ class App:
         try:
             path = config.ensure_vocabulary_file()
             os.startfile(path)
-            self.notify("自訂詞彙", "改完存檔，下一句就生效（不用重啟）。")
+            self.notify(tr("自訂詞彙"), tr("改完存檔，下一句就生效（不用重啟）。"))
         except OSError as error:
             log.warning("open vocabulary failed: %s", type(error).__name__)
-            self.notify("無法開啟詞彙檔", config.vocabulary_path())
+            self.notify(tr("無法開啟詞彙檔"), config.vocabulary_path())
 
     def _toggle_deepseek(self):
         config.set_deepseek(not config.deepseek_enabled())
@@ -682,10 +738,10 @@ class App:
         try:
             config.save_groq_key(cleaned)
             self._key_saved("groq")
-            self.notify("Groq 金鑰已儲存", "存在 Windows 認證管理員（WhisperTyper）。")
+            self.notify(tr("%s 金鑰已儲存") % "Groq", tr("存在 Windows 認證管理員（WhisperTyper）。"))
             self._refresh_tray()
         except Exception as error:
-            self.notify("金鑰儲存失敗", str(error))
+            self.notify(tr("金鑰儲存失敗"), tr(str(error)))
 
     def _key_saved(self, vendor):
         """A new key is stored: re-arm the rejection notice and forget the old rejection."""
@@ -717,7 +773,7 @@ class App:
             config.save_provider_key(vendor, key)
         except Exception:
             log.info("key save failed: %s", vendor)
-            done(False, "金鑰儲存失敗，請再試一次")
+            done(False, tr("金鑰儲存失敗，請再試一次"))
             return
         self._key_saved(vendor)
 
@@ -732,9 +788,9 @@ class App:
         try:
             config.save_key(key)
             self._key_saved("deepseek")
-            self.notify("DeepSeek 金鑰已儲存", "存在 Windows 認證管理員（WhisperTyper）。")
+            self.notify(tr("%s 金鑰已儲存") % "DeepSeek", tr("存在 Windows 認證管理員（WhisperTyper）。"))
         except Exception as error:
-            self.notify("金鑰儲存失敗", str(error))
+            self.notify(tr("金鑰儲存失敗"), tr(str(error)))
 
     # -------------------------------------------------------------- autostart
     @staticmethod
@@ -778,7 +834,7 @@ class App:
             subprocess.Popen(cmd, cwd=os.path.dirname(entry), creationflags=flags, close_fds=True)
         except OSError as error:
             log.exception("reload launch failed")
-            self.notify("無法重新啟動", str(error))
+            self.notify(tr("無法重新啟動"), tr(str(error)))
             return
         log.info("reloading into new process (old pid=%d)", os.getpid())
         self.quit()

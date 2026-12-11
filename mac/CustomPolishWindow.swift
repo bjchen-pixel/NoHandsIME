@@ -13,8 +13,8 @@ final class CustomPolishWindowController: NSWindowController, NSWindowDelegate {
     private let keyField = NSSecureTextField()
     private let modelField = NSTextField()
     private let resultLabel = NSTextField(wrappingLabelWithString: "")
-    private let testButton = NSButton(title: "測試", target: nil, action: nil)
-    private let saveButton = NSButton(title: "儲存", target: nil, action: nil)
+    private let testButton = NSButton(title: NSLocalizedString("測試", comment: ""), target: nil, action: nil)
+    private let saveButton = NSButton(title: NSLocalizedString("儲存", comment: ""), target: nil, action: nil)
     private var cleared = false
     private let hasKey: Bool
 
@@ -22,7 +22,7 @@ final class CustomPolishWindowController: NSWindowController, NSWindowDelegate {
         hasKey = state.hasKey
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 460, height: 340),
                               styleMask: [.titled, .closable], backing: .buffered, defer: false)
-        window.title = "自訂（OpenAI 相容）"
+        window.title = NSLocalizedString("自訂（OpenAI 相容）", comment: "")
         window.isReleasedWhenClosed = false
         super.init(window: window)
         window.delegate = self
@@ -39,11 +39,11 @@ final class CustomPolishWindowController: NSWindowController, NSWindowDelegate {
         modelField.placeholderString = "gpt-4o-mini / llama3"
         modelField.stringValue = state.model
         resultLabel.font = .systemFont(ofSize: 12)
-        let clear = NSButton(title: "清除金鑰", target: self, action: #selector(clearKey))
+        let clear = NSButton(title: NSLocalizedString("清除金鑰", comment: ""), target: self, action: #selector(clearKey))
         testButton.target = self; testButton.action = #selector(testClicked)
         saveButton.target = self; saveButton.action = #selector(saveClicked)
         saveButton.keyEquivalent = "\r"
-        let cancel = NSButton(title: "取消", target: self, action: #selector(cancelClicked))
+        let cancel = NSButton(title: NSLocalizedString("取消", comment: ""), target: self, action: #selector(cancelClicked))
         cancel.keyEquivalent = "\u{1b}"
 
         let keyRow = NSStackView(views: [keyField, clear])
@@ -53,9 +53,9 @@ final class CustomPolishWindowController: NSWindowController, NSWindowDelegate {
         buttons.orientation = .horizontal
         buttons.spacing = 8
         let root = NSStackView(views: [
-            caption("網址"), urlField, caption(CustomPolish.urlNote, dim: true),
-            caption("金鑰（可留空）"), keyRow,
-            caption("模型"), modelField,
+            caption(NSLocalizedString("網址", comment: "")), urlField, caption(CustomPolish.urlNote, dim: true),
+            caption(NSLocalizedString("金鑰（可留空）", comment: "")), keyRow,
+            caption(NSLocalizedString("模型", comment: "")), modelField,
             resultLabel, caption(CustomPolish.privacyNote, dim: true), buttons])
         root.orientation = .vertical
         root.alignment = .leading
@@ -98,7 +98,7 @@ final class CustomPolishWindowController: NSWindowController, NSWindowDelegate {
         onTest?(urlField.stringValue, modelField.stringValue, key) { [weak self] ok, message in
             guard let self = self else { return }
             self.testButton.isEnabled = true
-            self.testButton.title = "測試"
+            self.testButton.title = NSLocalizedString("測試", comment: "")
             self.resultLabel.stringValue = CustomPolish.resultText(ok: ok, message: message)
             self.resultLabel.textColor = ok ? .systemGreen : .systemRed
         }

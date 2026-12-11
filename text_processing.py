@@ -7,6 +7,8 @@ import subprocess
 import urllib.error
 import urllib.request
 
+from ui_text import tr
+
 logger = logging.getLogger("WhisperServer")
 
 def clean_filler_words(text):
@@ -16,6 +18,42 @@ def clean_filler_words(text):
     text = re.sub(r"([，,、\s])(?:呃+|嗯+|就是說)(?=[，,、\s])", r"\1", text)
     text = re.sub(r"[，,]{2,}", "，", text)
     return text.strip()
+
+
+def clean_fillers(text, spoken=None):
+    """Rule-based filler cleanup for the spoken language: the Chinese cleaner unless the table entry
+    lists fillers (English: whole words only, so "umbrella" and "uh-huh" stay)."""
+    if spoken is None or not spoken.fillers:
+        return clean_filler_words(text)
+    words = "|".join(re.escape(w) for w in sorted(spoken.fillers, key=len, reverse=True))
+    # lead: a comma before; trail: a comma or ellipsis after; dot: the filler is a sentence of its own;
+    # nxt: first letter of the next word (capitalized when the filler opened a sentence)
+    pattern = re.compile(r"(?P<lead>,\s*)?(?<![\w'\-])(?P<f>%s)(?![\w'\-])(?P<trail>\s*(?:,|\.\.\.|\u2026))?"
+                         r"(?P<dot>\.(?=\s|$))?(?P<sp>\s*)(?P<nxt>(?!(?:%s)(?![\w'\-]))[a-z])?" % (words, words), re.IGNORECASE)
+    removed = []
+
+    def drop(match):
+        removed.append(1)
+        before = match.string[:match.start()]
+        earlier = pattern.sub("", before)  # earlier fillers do not count as text before this one
+        sentence_start = not earlier.strip() or re.search(r"[.!?]\s*$", earlier) is not None
+        nxt = match.group("nxt") or ""
+        if nxt and sentence_start and match.group("f")[0].isupper():
+            nxt = nxt.upper()
+        keep_dot = "." if match.group("dot") and not sentence_start else ""
+        follow = nxt or match.string[match.end():match.end() + 1]
+        glue = ""
+        if follow and not before.endswith((" ", "\n", "\t")) and before.strip():
+            glue = " " if not keep_dot and follow not in ",.;:!?" else ""
+        gap = " " if keep_dot and follow else ""
+        return glue + keep_dot + gap + nxt
+
+    cleaned = pattern.sub(drop, text)
+    if not removed:
+        return text.strip()
+    cleaned = re.sub(r"[ \t]{2,}", " ", cleaned)
+    cleaned = re.sub(r"\s+([,.;:!?])", r"\1", cleaned)
+    return cleaned.strip()
 
 
 def limit_repetition(text, max_repeats=4):
@@ -142,7 +180,12 @@ def fix_punctuation(text):
     return text.strip()
 
 
-def normalize_text(text, extra_keep=()):
+def normalize_text(text, extra_keep=(), spoken=None):
+    """Traditional-Chinese conversion and full-width punctuation; a spoken language whose entry says
+    traditional=False (English) is only trimmed: OpenCC would touch nothing useful and
+    fix_punctuation is built for Chinese."""
+    if spoken is not None and not spoken.traditional:
+        return text.strip() if text else text
     return fix_punctuation(to_traditional(text, extra_keep=extra_keep)) if text else text
 
 
@@ -218,6 +261,12 @@ def translate_setting():
     """config 的 translate=en|ja|ko|off → 語言碼或 None（沒寫、off、不認得都是 None）。"""
     import translation  # lazy, same reason as providers
     return translation.parse(read_config().get("translate"))
+
+
+def speak_setting():
+    """config 的 speak=<口說語言 id> → languages 表內的項目（沒寫、空白、不認得都是預設 zh-TW）。"""
+    import languages  # lazy, same reason as providers
+    return languages.parse(read_config().get("speak"))
 
 
 def custom_settings():
@@ -357,17 +406,23 @@ def key_presence(env_var, key_file, keychain_service=None):
     return bool(_keychain_present.get(keychain_service)), False
 
 
-def deepseek_problem(original, result):
+_CJK_CHARS = re.compile("[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]")
+
+
+def deepseek_problem(original, result, spoken=None):
     if not result:
-        return "DeepSeek 回傳空白，已改用規則整理。"
+        return tr("DeepSeek 回傳空白，已改用規則整理。")
     if len(result) > len(original) * 1.5 + 10:
-        return "DeepSeek 結果異常偏長（疑似回答內容），已改用規則整理。"
+        return tr("DeepSeek 結果異常偏長（疑似回答內容），已改用規則整理。")
     if len(original) >= 20 and len(result) < len(original) * 0.2:
-        return "DeepSeek 結果異常偏短，已改用規則整理。"
+        return tr("DeepSeek 結果異常偏短，已改用規則整理。")
+    if (spoken is not None and not spoken.cjk_output
+            and _CJK_CHARS.search(result) and not _CJK_CHARS.search(original)):
+        return tr("整理結果出現中文（疑似被翻譯），已改用規則整理。")
     return None
 
 
-DEEPSEEK_REJECTED_WARNING = "DeepSeek 金鑰失效，已改用規則整理。請到「服務與金鑰…」更換。"
+DEEPSEEK_REJECTED_WARNING = tr("DeepSeek 金鑰失效，已改用規則整理。請到「服務與金鑰…」更換。")
 
 
 def deepseek_clean(text, opener=urllib.request.urlopen):
@@ -375,10 +430,10 @@ def deepseek_clean(text, opener=urllib.request.urlopen):
     if len(text.strip()) < 3:
         return text, None
     if not deepseek_enabled():
-        return text, "AI 潤飾已在設定中關閉，只做規則整理。"
+        return text, tr("AI 潤飾已在設定中關閉，只做規則整理。")
     key = get_deepseek_key()
     if not key:
-        return text, "找不到 DeepSeek 金鑰，已改用規則整理。"
+        return text, tr("找不到 DeepSeek 金鑰，已改用規則整理。")
     import cloud_polish  # lazy: cloud_polish imports this module
     import providers
     try:
@@ -391,7 +446,7 @@ def deepseek_clean(text, opener=urllib.request.urlopen):
         logger.warning("DeepSeek cleanup failed: HTTP %s", error.code)
         if error.code in (401, 403):
             return text, DEEPSEEK_REJECTED_WARNING
-        return text, "DeepSeek 未回應，已改用規則整理。"
+        return text, tr("DeepSeek 未回應，已改用規則整理。")
     except Exception as error:
         logger.warning("DeepSeek cleanup failed: %s", type(error).__name__)
-        return text, "DeepSeek 未回應，已改用規則整理。"
+        return text, tr("DeepSeek 未回應，已改用規則整理。")

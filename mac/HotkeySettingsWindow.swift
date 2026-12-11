@@ -1,7 +1,7 @@
 import Cocoa
 
 final class ShortcutCaptureView: NSView {
-    let label = NSTextField(wrappingLabelWithString: "按「錄製自訂快捷鍵」，再按想用的組合鍵或單一左右修飾鍵。")
+    let label = NSTextField(wrappingLabelWithString: NSLocalizedString("按「錄製自訂快捷鍵」，再按想用的組合鍵或單一左右修飾鍵。", comment: ""))
     var onBinding: ((KeyBinding) -> Void)?
     var onFinish: (() -> Void)?
     private(set) var capturing = false
@@ -25,7 +25,7 @@ final class ShortcutCaptureView: NSView {
         ])
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
-        setAccessibilityLabel("快捷鍵錄製區")
+        setAccessibilityLabel(NSLocalizedString("快捷鍵錄製區", comment: ""))
         needsDisplay = true
     }
 
@@ -39,7 +39,7 @@ final class ShortcutCaptureView: NSView {
 
     func begin() {
         capturing = true; pendingModifier = nil; multipleModifiers = false
-        label.stringValue = "請按下快捷鍵… 按 Esc 取消。單獨修飾鍵請按下再放開。"
+        label.stringValue = NSLocalizedString("請按下快捷鍵… 按 Esc 取消。單獨修飾鍵請按下再放開。", comment: "")
         needsDisplay = true
         window?.makeFirstResponder(self)
     }
@@ -52,12 +52,12 @@ final class ShortcutCaptureView: NSView {
 
     override func keyDown(with event: NSEvent) {
         guard capturing else { return }
-        if event.keyCode == 53 { label.stringValue = "已取消錄製，原快捷鍵不變。"; finish(); return }
+        if event.keyCode == 53 { label.stringValue = NSLocalizedString("已取消錄製，原快捷鍵不變。", comment: ""); finish(); return }
         guard !event.isARepeat else { return }
         let keyName = KeyBinding.functionLabels[event.keyCode]
             ?? KeyBinding.physicalKeyLabels[event.keyCode]
             ?? event.charactersIgnoringModifiers?.uppercased()
-            ?? "鍵碼 \(event.keyCode)"
+            ?? String(format: NSLocalizedString("鍵碼 %d", comment: ""), Int(event.keyCode))
         accept(KeyBinding(
             keyCode: event.keyCode,
             modifiers: UInt64(event.modifierFlags.rawValue) & KeyBinding.standardModifierMask,
@@ -78,20 +78,20 @@ final class ShortcutCaptureView: NSView {
             else { pendingModifier = event.keyCode }
         } else if pendingModifier == event.keyCode {
             if multipleModifiers {
-                label.stringValue = "多個修飾鍵請搭配一般鍵，例如 Control＋Option＋Space；也可重新錄製單一修飾鍵。"
+                label.stringValue = NSLocalizedString("多個修飾鍵請搭配一般鍵，例如 Control＋Option＋Space；也可重新錄製單一修飾鍵。", comment: "")
                 pendingModifier = nil; multipleModifiers = false
                 return
             }
-            accept(KeyBinding(keyCode: event.keyCode, modifiers: 0, keyLabel: KeyBinding.modifierLabels[event.keyCode] ?? "修飾鍵"))
+            accept(KeyBinding(keyCode: event.keyCode, modifiers: 0, keyLabel: KeyBinding.modifierLabels[event.keyCode] ?? NSLocalizedString("修飾鍵", comment: "")))
         }
     }
 
     private func accept(_ binding: KeyBinding) {
         guard binding.isValid else {
-            label.stringValue = "請使用 F1–F20、單一修飾鍵，或包含 Control／Option／Command 的組合鍵。Esc 保留作取消。"
+            label.stringValue = NSLocalizedString("請使用 F1–F20、單一修飾鍵，或包含 Control／Option／Command 的組合鍵。Esc 保留作取消。", comment: "")
             return
         }
-        label.stringValue = "已錄製：\(binding.display)（按「儲存設定」後生效）"
+        label.stringValue = String(format: NSLocalizedString("已錄製：%@（按「儲存設定」後生效）", comment: ""), binding.display)
         onBinding?(binding)
         finish()
     }
@@ -104,8 +104,8 @@ final class HotkeySettingsWindowController: NSWindowController, NSWindowDelegate
     private let help = NSTextField(wrappingLabelWithString: "")
     private let captureView = ShortcutCaptureView(frame: .zero)
     // No trailing ellipsis: activates inline capture within this window rather than opening another view (HIG buttons.md).
-    private let captureButton = NSButton(title: "錄製自訂快捷鍵", target: nil, action: nil)
-    private let saveButton = NSButton(title: "儲存設定", target: nil, action: nil)
+    private let captureButton = NSButton(title: NSLocalizedString("錄製自訂快捷鍵", comment: ""), target: nil, action: nil)
+    private let saveButton = NSButton(title: NSLocalizedString("儲存設定", comment: ""), target: nil, action: nil)
     private var customBinding: KeyBinding?
     private var selectedBinding = KeyBinding.defaultBinding
     var onSave: ((KeyBinding, ActivationMode) -> Bool)?
@@ -118,7 +118,7 @@ final class HotkeySettingsWindowController: NSWindowController, NSWindowDelegate
             backing: .buffered,
             defer: false
         )
-        window.title = "快捷鍵與錄音方式"
+        window.title = NSLocalizedString("快捷鍵與錄音方式", comment: "")
         window.isReleasedWhenClosed = false
         super.init(window: window)
         window.delegate = self
@@ -144,11 +144,11 @@ final class HotkeySettingsWindowController: NSWindowController, NSWindowDelegate
             return label
         }
 
-        root.addArrangedSubview(sectionHeader("啟動快捷鍵"))
+        root.addArrangedSubview(sectionHeader(NSLocalizedString("啟動快捷鍵", comment: "")))
 
         shortcuts.target = self
         shortcuts.action = #selector(presetChanged)
-        shortcuts.setAccessibilityLabel("預設快捷鍵清單")
+        shortcuts.setAccessibilityLabel(NSLocalizedString("預設快捷鍵清單", comment: ""))
         shortcuts.setContentHuggingPriority(.defaultLow, for: .horizontal)
 
         captureButton.target = self
@@ -178,12 +178,12 @@ final class HotkeySettingsWindowController: NSWindowController, NSWindowDelegate
         root.addArrangedSubview(divider)
         divider.widthAnchor.constraint(equalTo: root.widthAnchor).isActive = true
 
-        root.addArrangedSubview(sectionHeader("錄音啟動方式"))
+        root.addArrangedSubview(sectionHeader(NSLocalizedString("錄音啟動方式", comment: "")))
 
         modes.addItems(withTitles: ActivationMode.allCases.map { $0.title })
         modes.target = self
         modes.action = #selector(modeChanged)
-        modes.setAccessibilityLabel("錄音啟動方式")
+        modes.setAccessibilityLabel(NSLocalizedString("錄音啟動方式", comment: ""))
         root.addArrangedSubview(modes)
         modes.widthAnchor.constraint(equalTo: root.widthAnchor).isActive = true
 
@@ -196,7 +196,7 @@ final class HotkeySettingsWindowController: NSWindowController, NSWindowDelegate
         spacer.setContentHuggingPriority(.defaultLow, for: .vertical)
         root.addArrangedSubview(spacer)
 
-        let cancelButton = NSButton(title: "取消", target: self, action: #selector(cancelSettings))
+        let cancelButton = NSButton(title: NSLocalizedString("取消", comment: ""), target: self, action: #selector(cancelSettings))
         cancelButton.keyEquivalent = "\u{1b}"
         saveButton.keyEquivalent = "\r"
         saveButton.target = self
@@ -220,7 +220,7 @@ final class HotkeySettingsWindowController: NSWindowController, NSWindowDelegate
         }
         captureView.onFinish = { [weak self] in
             self?.saveButton.isEnabled = true
-            self?.captureButton.title = "錄製自訂快捷鍵"
+            self?.captureButton.title = NSLocalizedString("錄製自訂快捷鍵", comment: "")
         }
         window.center()
     }
@@ -230,7 +230,7 @@ final class HotkeySettingsWindowController: NSWindowController, NSWindowDelegate
     func display(binding: KeyBinding, mode: ActivationMode) {
         captureView.finish()
         selectedBinding = binding
-        captureView.label.stringValue = "按「錄製自訂快捷鍵」可設定其他組合；按「儲存設定」後生效。"
+        captureView.label.stringValue = NSLocalizedString("按「錄製自訂快捷鍵」可設定其他組合；按「儲存設定」後生效。", comment: "")
         customBinding = KeyBinding.presets.contains(binding) ? nil : binding
         reloadPresets()
         modes.selectItem(at: ActivationMode.allCases.firstIndex(of: mode) ?? 0)
@@ -243,15 +243,15 @@ final class HotkeySettingsWindowController: NSWindowController, NSWindowDelegate
     private func reloadPresets() {
         shortcuts.removeAllItems()
         shortcuts.addItems(withTitles: KeyBinding.presets.map { $0.display })
-        if let custom = customBinding { shortcuts.addItem(withTitle: "自訂：" + custom.display) }
+        if let custom = customBinding { shortcuts.addItem(withTitle: NSLocalizedString("自訂：", comment: "") + custom.display) }
         shortcuts.selectItem(at: KeyBinding.presets.firstIndex(of: selectedBinding) ?? KeyBinding.presets.count)
     }
 
     private func updateHelp() {
-        selection.stringValue = "目前選擇：\(selectedBinding.display)"
+        selection.stringValue = String(format: NSLocalizedString("目前選擇：%@", comment: ""), selectedBinding.display)
         let mode = ActivationMode.allCases[max(0, modes.indexOfSelectedItem)]
-        help.stringValue = (mode == .toggle ? "按一下後會持續錄音，放開按鍵不會送出；下一次按下才停止並送出。" : "按下開始錄音，放開同一按鍵就停止並送出。")
-            + "\n按 Esc 可隨時取消本次輸入。部分鍵盤的 F 鍵需搭配 Fn；若與其他工具衝突請改選其他按鍵。"
+        help.stringValue = (mode == .toggle ? NSLocalizedString("按一下後會持續錄音，放開按鍵不會送出；下一次按下才停止並送出。", comment: "") : NSLocalizedString("按下開始錄音，放開同一按鍵就停止並送出。", comment: ""))
+            + NSLocalizedString("\n按 Esc 可隨時取消本次輸入。部分鍵盤的 F 鍵需搭配 Fn；若與其他工具衝突請改選其他按鍵。", comment: "")
     }
 
     @objc private func presetChanged() {
@@ -259,12 +259,12 @@ final class HotkeySettingsWindowController: NSWindowController, NSWindowDelegate
         let index = shortcuts.indexOfSelectedItem
         if KeyBinding.presets.indices.contains(index) { selectedBinding = KeyBinding.presets[index] }
         else if let custom = customBinding { selectedBinding = custom }
-        captureView.label.stringValue = "已選取 \(selectedBinding.display)（按「儲存設定」後生效）。"
+        captureView.label.stringValue = String(format: NSLocalizedString("已選取 %@（按「儲存設定」後生效）。", comment: ""), selectedBinding.display)
         updateHelp()
     }
 
     @objc private func modeChanged() { updateHelp() }
-    @objc private func beginCapture() { saveButton.isEnabled = false; captureButton.title = "等待按鍵…"; captureView.begin() }
+    @objc private func beginCapture() { saveButton.isEnabled = false; captureButton.title = NSLocalizedString("等待按鍵…", comment: ""); captureView.begin() }
 
     @objc private func saveSettings() {
         guard !isCapturing, selectedBinding.isValid else { return }

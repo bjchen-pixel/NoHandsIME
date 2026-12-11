@@ -101,7 +101,7 @@ def estimate_tokens(text):
     return total
 
 
-def asr_prompt_terms(vocab, budget=224, prefix="常用詞：", suffix="。"):
+def asr_prompt_terms(vocab, budget=224, prefix="常用詞：", suffix="。", sep="、"):
     """Pick ASR prompt terms from 常用詞 only.
 
     Confusable-group terms bias Whisper toward the wrong word, so a group term
@@ -117,7 +117,7 @@ def asr_prompt_terms(vocab, budget=224, prefix="常用詞：", suffix="。"):
     for term in candidates:
         if term in chosen:
             continue
-        if estimate_tokens(prefix + "、".join(chosen + [term]) + suffix) <= budget:
+        if estimate_tokens(prefix + sep.join(chosen + [term]) + suffix) <= budget:
             chosen.append(term)
     return chosen
 

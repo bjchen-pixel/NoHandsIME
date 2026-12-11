@@ -24,6 +24,12 @@ xcrun swiftc -O -swift-version 5 -target arm64-apple-macosx14.0 \
   -o "$BUILD_BINARY" -framework Cocoa -framework AVFoundation -framework ApplicationServices -framework Carbon
 mv -f "$BUILD_BINARY" "$APP_PATH/Contents/MacOS/WhisperTyper"
 cp mac/Info.plist "$APP_PATH/Contents/Info.plist"
+# Localized text (S12 U1): en / zh-Hant / zh-Hans .lproj folders. Replace the folders so removed keys do not linger.
+mkdir -p "$APP_PATH/Contents/Resources"
+for lproj in mac/Resources/*.lproj; do
+  rm -rf "$APP_PATH/Contents/Resources/${lproj:t}"
+  cp -R "$lproj" "$APP_PATH/Contents/Resources/${lproj:t}"
+done
 /usr/libexec/PlistBuddy -c 'Set :CFBundleShortVersionString 2.0.0' "$APP_PATH/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c 'Set :CFBundleVersion 15' "$APP_PATH/Contents/Info.plist"
 codesign --force --sign "$SIGN_ID" "$APP_PATH"
